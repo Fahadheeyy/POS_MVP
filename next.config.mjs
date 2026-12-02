@@ -1,3 +1,5 @@
+import { buildSecurityHeaderRules } from './lib/security/securityHeaders.mjs';
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -5,17 +7,7 @@ const nextConfig = {
     return [{ source: '/admin/login', destination: '/login', permanent: false }];
   },
   async headers() {
-    return [
-      {
-        source: '/assets/:path*',
-        headers: [
-          {
-            key: 'Cache-Control',
-            value: 'public, max-age=31536000, immutable',
-          },
-        ],
-      },
-    ];
+    return buildSecurityHeaderRules();
   },
   images: {
     unoptimized: true,

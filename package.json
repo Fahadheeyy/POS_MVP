@@ -8,7 +8,7 @@
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint .",
-    "test": "node --import tsx tests/gstEngine.test.ts && node --import tsx tests/rbacAndIsolation.test.ts && node --import tsx tests/outletOnboardingAndAuth.test.ts && node tests/posOperations.test.mjs",
+    "test": "node --import tsx tests/gstEngine.test.ts && node --import tsx tests/rbacAndIsolation.test.ts && node --import tsx tests/outletOnboardingAndAuth.test.ts && node --import tsx tests/securityHardening.test.ts && node tests/posOperations.test.mjs",
     "seed:demo": "node scripts/seed-demo-users.mjs"
   },
   "keywords": [

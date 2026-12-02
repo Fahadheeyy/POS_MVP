@@ -197,7 +197,88 @@ try {
   await single('disable','public.disable_outlet_staff($1,$2)',[id.outlet,employee.id]);
   await db.query("SELECT set_config('request.jwt.claim.sub',$1,false)",[employeeId]);
   assert.equal(await single('revoked','public.get_pos_session()'),null);
-  console.log('Passed authenticated outlet isolation, shift-free checkout, cash validation, checkout retry, KDS, refund, manual payment references, settings, and catalog checks.');
+
+  // SEC-02: Direct catalog table writes are revoked; tenant-wide zero-price product inserts must fail.
+  const tenantId = session.tenantId;
+  for (const role of ['cashier', 'kitchen', 'manager']) {
+    await as(role);
+    assert.ok((await db.query('SELECT id FROM public.products LIMIT 1')).rows.length > 0);
+    assert.ok((await db.query('SELECT id FROM public.categories LIMIT 1')).rows.length > 0);
+    await assert.rejects(
+      db.query(
+        `INSERT INTO public.products (tenant_id, outlet_id, category_id, name, price, is_active)
+         VALUES ($1, NULL, $2, 'Forged Free Item', 0, true)`,
+        [tenantId, product.categoryId]
+      ),
+      /permission denied/i
+    );
+    await assert.rejects(
+      db.query('UPDATE public.products SET price = 0 WHERE id = $1', [product.id]),
+      /permission denied/i
+    );
+    await assert.rejects(
+      db.query('DELETE FROM public.products WHERE id = $1', [product.id]),
+      /permission denied/i
+    );
+    await assert.rejects(
+      db.query(
+        `INSERT INTO public.categories (tenant_id, outlet_id, name, slug)
+         VALUES ($1, NULL, 'Forged Category', 'forged-cat')`,
+        [tenantId]
+      ),
+      /permission denied/i
+    );
+    await assert.rejects(
+      db.query(
+        `INSERT INTO public.modifier_groups (tenant_id, outlet_id, name)
+         VALUES ($1, NULL, 'Forged Group')`,
+        [tenantId]
+      ),
+      /permission denied/i
+    );
+    await assert.rejects(
+      db.query('DELETE FROM public.modifier_options'),
+      /permission denied/i
+    );
+    await assert.rejects(
+      db.query('DELETE FROM public.product_modifier_groups'),
+      /permission denied/i
+    );
+  }
+
+  // SEC-03: Reference & plan tables block anon access completely and are read-only for authenticated users.
+  await db.exec('RESET ROLE; SET ROLE anon');
+  for (const table of ['subscription_plans', 'plan_features', 'states']) {
+    await assert.rejects(db.query(`SELECT count(*) FROM public.${table}`), /permission denied/i);
+    await assert.rejects(db.query(`DELETE FROM public.${table}`), /permission denied/i);
+  }
+  await assert.rejects(
+    db.query(`INSERT INTO public.states (code, tin_code, alpha_code, name) VALUES ('99', '99', 'XX', 'Fake')`),
+    /permission denied/i
+  );
+  await assert.rejects(
+    db.query(`INSERT INTO public.subscription_plans (code, name) VALUES ('hacked', 'Hacked')`),
+    /permission denied/i
+  );
+
+  await as('cashier');
+  assert.ok((await db.query('SELECT code FROM public.subscription_plans')).rows.length > 0);
+  assert.ok((await db.query('SELECT feature_key FROM public.plan_features')).rows.length > 0);
+  assert.ok((await db.query('SELECT code FROM public.states WHERE is_active')).rows.length > 0);
+  await assert.rejects(
+    db.query(`UPDATE public.states SET is_active = false`),
+    /permission denied/i
+  );
+  await assert.rejects(
+    db.query(`DELETE FROM public.subscription_plans`),
+    /permission denied/i
+  );
+  await assert.rejects(
+    db.query(`UPDATE public.plan_features SET is_enabled = false`),
+    /permission denied/i
+  );
+
+  console.log('Passed authenticated outlet isolation, shift-free checkout, cash validation, checkout retry, KDS, refund, manual payment references, settings, catalog, and reference RLS checks.');
 } catch (error) {
   console.error(error.message, error.detail ?? '', error.where ?? '', error.code ?? '');
   process.exitCode=1;
