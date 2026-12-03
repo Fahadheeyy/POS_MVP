@@ -80,7 +80,7 @@ Browser / Shared POS Terminal
 | **SEC-15** | Medium | Missing Lockout / Rate Limit on Supervisor Auth & Password Reset (A, H) | `app/operations/supervisor.ts:25-32`, `lib/auth/authService.ts:99-112,300-308` | Confirmed |
 | **SEC-16** | Medium | `pos_checkout` ID Collision Oracle & Discount Rounding Edge Case (B, H) | `supabase/migrations/00017_direct_pos_checkout.sql:59-66,90,168-171` | Confirmed |
 | **SEC-17** | Medium | Untyped Admin Payload, Silent Multi-Step Overwrites & `localStorage` PII (B, F, I) | `app/admin/actions.ts:188-197,469-485`, `store/index.ts:253-289,565-587` | Confirmed |
-| **SEC-18** | Low | Missing `SET search_path` on `get_current_profile_id()` (C, B) | `supabase/migrations/00005_rls_and_security.sql:7-10,13-84` | Confirmed |
+| **SEC-18** | Low | Missing `SET search_path` on `get_current_profile_id()` (C, B) | `supabase/migrations/00005_rls_and_security.sql:7-10,13-84` | Fixed in `00030` |
 | **SEC-19** | Low | Verbose Error Leakage & Account Enumeration (A, F) | `app/admin/page.tsx:24`, `app/admin/actions.ts:194,481`, `app/operations/staff.ts:55,95`, `lib/auth/authService.ts:307` | Confirmed |
 | **SEC-20** | Low | `getClaims()` Revocation Window & Banner Param Spoofing (A, D) | `lib/supabase/middleware.ts:37,50-52`, `lib/auth/operationalAccess.ts:21` | Confirmed |
 | **SEC-21** | Low | Service-Role Fallback Footgun, Legacy `lib/supabase.ts` & Unvalidated Image URL (B, E) | `lib/supabase/admin.ts:10-18`, `lib/supabase.ts:105-184`, `00015_pos_catalog.sql:39,46` | Confirmed |

@@ -268,13 +268,14 @@ describe('CT-RLS row-level security', () => {
   // default privileges (GRANT ALL ON TABLES, as on Supabase) give authenticated TRUNCATE on every
   // public table. TRUNCATE is not subject to row-level security, so it empties the table for every
   // tenant. PostgREST cannot send TRUNCATE, so this needs SQL access as `authenticated`.
-  test('CT-RLS-04b no staff role can TRUNCATE a public table', { todo: 'NEW: authenticated holds TRUNCATE on every public table (RLS does not apply)' }, async () => {
+  test('CT-RLS-04b no staff role can TRUNCATE a public table (or hold REFERENCES or TRIGGER)', async () => {
     const t = await base.fresh();
     try {
       await t.as(null);
       const truncatable = await t.rows<{ relname: string }>(`
         SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND has_table_privilege('authenticated', c.oid, 'TRUNCATE')
+        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND (has_table_privilege('authenticated', c.oid, 'TRUNCATE, REFERENCES, TRIGGER')
+          OR has_table_privilege('anon', c.oid, 'TRUNCATE, REFERENCES, TRIGGER'))
         ORDER BY 1`);
       const before = await t.one('(SELECT count(*)::int FROM public.credit_notes WHERE tenant_id = $1)', [ids.tenant]);
       await t.as('cashierB');
@@ -347,7 +348,7 @@ describe('CT-RLS row-level security', () => {
       AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')`;
 
   // PostgreSQL stores SET search_path = '' as the proconfig entry search_path="".
-  test('CT-RLS-08 every SECURITY DEFINER function in public sets an empty search_path', { todo: 'Known: SEC-18 (get_current_profile_id has no search_path)' }, async () => {
+  test('CT-RLS-08 every SECURITY DEFINER function in public sets an empty search_path', async () => {
     const definers = await base.rows<{ fn: string; proconfig: string[] | null }>(
       `SELECT p.oid::regprocedure::text AS fn, p.proconfig ${APP_FUNCTIONS} AND p.prosecdef ORDER BY 1`,
     );
@@ -357,7 +358,7 @@ describe('CT-RLS row-level security', () => {
 
   // get_current_profile_id, is_platform_admin, get_user_tenant_ids, get_user_outlet_ids and
   // has_permission (00005_rls_and_security.sql:7-84) were never revoked from PUBLIC.
-  test('CT-RLS-08b anon can execute no function in public except pickup_queue', { todo: 'NEW: anon can execute the five 00005 helper functions' }, async () => {
+  test('CT-RLS-08b anon can execute no function in public except pickup_queue', async () => {
     const executable = await base.rows<{ fn: string }>(
       `SELECT p.oid::regprocedure::text AS fn ${APP_FUNCTIONS} AND has_function_privilege('anon', p.oid, 'EXECUTE') ORDER BY 1`,
     );

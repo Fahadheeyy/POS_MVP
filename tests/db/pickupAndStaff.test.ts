@@ -197,9 +197,7 @@ describe('CT-PICK pickup display', () => {
   // Extension functions (pgcrypto, uuid-ossp) are left out: PGlite installs them in `public`, while the
   // hosted project keeps them in `extensions`. Trigger functions are left out because they cannot be
   // called directly.
-  test('CT-PICK-06 anon cannot execute any public function except pickup_queue', {
-    todo: 'NEW: anon can EXECUTE get_current_profile_id, get_user_outlet_ids, get_user_tenant_ids, has_permission, is_platform_admin (00005, 00010, 00011; never revoked from PUBLIC)',
-  }, async () => {
+  test('CT-PICK-06 anon cannot execute any public function except pickup_queue', async () => {
     const t = await base.fresh();
     try {
       const rows = await t.rows<{ fn: string }>(`

@@ -4,7 +4,9 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { calculateCheckoutTotals } from '../../lib/tax/checkoutTotals';
+import { readFile } from 'node:fs/promises';
 import { cartLine, createTestDatabase, ids, type TestDb, type UserKey } from '../helpers/db';
+import { checkout } from './posFlows';
 
 const SUPER_ADMIN_ONLY = /Platform super admin access required/;
 
@@ -151,6 +153,69 @@ describe('CT-ADM platform admin functions', () => {
       assert.equal(rows.length, 1, 'expected one audit row for the seeded orders');
       assert.equal(rows[0].metadata?.auth_user_id, ids.user.admin, 'actor');
       assert.ok(rows[0].metadata?.reason, 'reason');
+    } finally { await t.close(); }
+  });
+
+  // update_platform_outlet stores the owner PIN in pos_preferences as ownerPinDisplay (00024:326)
+  // and logged the whole payload, PIN included, as the audit row's new_values (00024:356).
+  test('CT-ADM-03f the outlet update audit row does not contain the owner PIN', async () => {
+    const t = await base.fresh();
+    try {
+      const rows = await auditRowsOf(t, () => t.one('public.update_platform_outlet($1,$2)', [ids.outlet, { name: 'Renamed', ownerPin: '7395' }]));
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].new_values.name, 'Renamed', 'the rest of the change is still logged');
+      assert.equal(rows[0].new_values.ownerPin, '[redacted]');
+      assert.ok(!JSON.stringify(rows).includes('7395'), 'PIN found in the audit row');
+    } finally { await t.close(); }
+  });
+
+  // pos_outlet_settings (00012) merges every pos_preferences key into the register settings,
+  // so the stored ownerPinDisplay reached every cashier and kitchen screen.
+  test('CT-ADM-03g staff at the outlet cannot read the owner PIN from the register workspace', async () => {
+    const t = await base.fresh();
+    try {
+      await t.as('admin');
+      await t.one('public.update_platform_outlet($1,$2)', [ids.outlet, { ownerPin: '7395' }]);
+      for (const user of ['cashier', 'kitchen', 'manager', 'owner'] as UserKey[]) {
+        await t.as(user);
+        const ws = await t.one('public.get_register_workspace($1,$2)', [ids.outlet, 'counter']);
+        assert.ok(!JSON.stringify(ws).includes('7395'), `${user} can read the owner PIN`);
+      }
+      // The checkout result, the stored order and its invoice snapshot carry the receipt settings.
+      const order = await checkout(t, 'cashier');
+      assert.ok(!JSON.stringify(order).includes('7395'), 'checkout result carries the owner PIN');
+      await t.as(null);
+      const stored = await t.one(`(SELECT jsonb_build_object('order', o.pos_snapshot, 'invoice', i.immutable_payload_snapshot)
+        FROM public.orders o LEFT JOIN public.invoices i ON i.order_id = o.id WHERE o.id = $1::uuid)`, [order.id]);
+      assert.ok(!JSON.stringify(stored).includes('7395'), 'stored order or invoice carries the owner PIN');
+      await t.as('admin');
+      const workspace = JSON.stringify(await t.one('public.get_platform_admin_workspace()'));
+      assert.ok(workspace.includes('"ownerPin": "7395"') || workspace.includes('"ownerPin":"7395"'), 'the admin console still shows it');
+    } finally { await t.close(); }
+  });
+
+  // Copies stored before 00030 are removed by the migration's clean-up statements, run here
+  // against an order, an invoice and an audit row that still hold the PIN.
+  test('CT-ADM-03h the 00030 clean-up removes PINs already stored in orders, invoices and audit rows', async () => {
+    const t = await base.fresh();
+    try {
+      const order = await checkout(t, 'cashier');
+      await t.as(null);
+      await t.rows(`UPDATE public.orders SET pos_snapshot = jsonb_set(pos_snapshot, '{receiptSettings,ownerPinDisplay}', '"7395"') WHERE id = $1::uuid`, [order.id]);
+      await t.rows(`UPDATE public.invoices SET immutable_payload_snapshot = jsonb_set(immutable_payload_snapshot, '{receiptSettings,ownerPinDisplay}', '"7395"') WHERE order_id = $1::uuid`, [order.id]);
+      await t.rows(`INSERT INTO public.audit_logs (tenant_id, outlet_id, action, entity_type, entity_id, new_values, metadata)
+        VALUES ($1, $2, 'outlet.configured', 'outlet', $3, '{"name": "Old", "ownerPin": "7395"}', '{}')`, [ids.tenant, ids.outlet, ids.outlet]);
+      const migration = await readFile(new URL('../../supabase/migrations/00030_security_hardening_batch_2.sql', import.meta.url), 'utf8');
+      const cleanUp = migration.slice(migration.indexOf('-- Remove the PIN from what was already stored'));
+      const statements = cleanUp.split(';').map((sql) => sql.replace(/^\s*--.*$/gm, '').trim()).filter(Boolean);
+      assert.equal(statements.length, 3);
+      for (const sql of statements) await t.rows(sql);
+      const leftovers = await t.one(`(SELECT jsonb_build_object(
+        'orders', (SELECT count(*) FROM public.orders WHERE pos_snapshot::text LIKE '%7395%'),
+        'invoices', (SELECT count(*) FROM public.invoices WHERE immutable_payload_snapshot::text LIKE '%7395%'),
+        'audit', (SELECT count(*) FROM public.audit_logs WHERE new_values::text LIKE '%7395%'),
+        'auditKept', (SELECT count(*) FROM public.audit_logs WHERE new_values->>'name' = 'Old' AND new_values->>'ownerPin' = '[redacted]')))`);
+      assert.deepEqual(leftovers, { orders: 0, invoices: 0, audit: 0, auditKept: 1 });
     } finally { await t.close(); }
   });
 
