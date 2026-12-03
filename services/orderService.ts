@@ -29,6 +29,9 @@ export interface CheckoutRequest {
 
 export class RequestRejected extends Error {}
 export class OutletAccessDenied extends RequestRejected {}
+/** pos_checkout refuses a sale with more lines than this (Invalid checkout request). */
+export const MAX_CHECKOUT_LINES = 100;
+
 export function pendingCheckoutKey(outletId: string, userId: string) {
   return 'tikkit:pending-sale:' + outletId + ':' + userId;
 }
@@ -40,7 +43,7 @@ const savedCheckoutSchema = z.object({
     quantity: z.number().int().min(1).max(1000),
     specialInstructions: z.string().optional(),
     selectedAddOns: z.array(z.object({ item: z.object({ id: z.string() }) })),
-  })).min(1).max(100),
+  })).min(1).max(MAX_CHECKOUT_LINES),
   orderType: z.enum(['dine-in', 'dine_in', 'takeaway', 'delivery']),
   customerName: z.string(),
   tableNumber: z.string(),

@@ -181,17 +181,35 @@ describe('CT-STORE checkout (connected)', () => {
     assert.equal(store().lastCreatedOrder, null);
   });
 
-  test('CT-STORE-03 RequestRejected for a 101-line cart also removes the record', {
-    todo: 'NEW: the store saves carts the saved-checkout schema rejects (>100 lines); clearPending cannot read the record back, so it is never removed and the next checkout is blocked',
-  }, async () => {
+  // Finding 16: a 101-line cart used to be saved, refused by pos_checkout, and then left behind
+  // because the saved-checkout schema (max 100 lines) could not read it back, blocking the register.
+  test('CT-STORE-03b a cart over 100 lines is refused before anything is saved or sent', async () => {
     for (let index = 0; index < 101; index += 1) store().addToCart(product('prod-' + index, 10), 1);
-    // pos_checkout (00017) raises 'Invalid checkout request' (P0001) for more than 100 lines.
+
+    assert.throws(() => store().checkout('card'), /at most 100 different items/);
+    assert.equal(storage.getItem(KEY), null, 'nothing saved');
+    assert.equal(fake.checkoutCalls.length, 0, 'nothing sent');
+    assert.equal(store().cartItems.length, 101, 'cart kept so the cashier can trim it');
+
+    store().removeCartItem(store().cartItems[0].cartItemId);
+    fake.checkout = async () => order();
+    await store().checkout('card');
+    await flush();
+    assert.equal(fake.checkoutCalls.length, 1);
+    assert.equal(storage.getItem(KEY), null);
+  });
+
+  test('CT-STORE-03c a refused sale removes its own saved record even when the schema cannot read it', async () => {
+    // A line the saved-checkout schema rejects (product id not a string), standing in for any
+    // drift between what the store saves and what readPendingCheckout accepts.
+    store().addToCart({ ...product('prod-1', 10), id: 42 as unknown as string }, 1);
     fake.checkout = async () => { throw new real.RequestRejected('Invalid checkout request'); };
 
     await assert.rejects(Promise.resolve(store().checkout('card')), real.RequestRejected);
 
-    assert.equal(storage.getItem(KEY) === null, true, 'the rejected sale should not stay saved');
+    assert.equal(storage.getItem(KEY), null, 'the rejected sale should not stay saved');
     store().removeCartItem(store().cartItems[0].cartItemId);
+    store().addToCart(product('prod-2', 10), 1);
     fake.checkout = async () => order();
     await store().checkout('card');
     await flush();

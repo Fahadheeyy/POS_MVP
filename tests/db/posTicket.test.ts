@@ -197,17 +197,17 @@ describe('CT-TKT pos_ticket and pos_set_ticket_item_ready', () => {
     assert.deepEqual(s.ready, [true, true]);
   }));
 
-  // NEW: on a ticket still in "new", pos_ticket('item') ticks the item and then falls into the
-  // `ELSIF target = 'new'` branch (00013_pos_ticket_refund.sql:61-64), which un-ticks every item
-  // and resets kds_ticket_items to 'pending'. The KDS "new" column shows the item checklist
-  // (features/kds/KDSPage.tsx:330), so a cook's ticks there are silently lost and a multi-item
-  // ticket can never reach "ready" by ticking.
-  test('CT-TKT-11 tick every item on a ticket that is still new', { todo: 'NEW: ticks on a "new" ticket are reverted by pos_ticket' }, () => withDb(async (t) => {
+  // Finding 17 (fixed in 00031): on a ticket still in "new", pos_ticket('item') used to tick the
+  // item and then fall into the `target = 'new'` reset branch, un-ticking every item. The KDS
+  // "new" column shows the item checklist (features/kds/KDSPage.tsx:330), so a cook's ticks there
+  // were lost. A tick now moves the ticket to "cooking".
+  test('CT-TKT-11 tick every item on a ticket that is still new', () => withDb(async (t) => {
     const { ticket, items } = await sale(t);
     await tick(t, ticket, items[0], true);
     let s = await state(t, ticket);
     assert.deepEqual(s.ready, [true, false], 'first tick is kept');
     assert.equal(s.itemStatus[items[0]], 'ready');
+    assert.deepEqual({ display: s.display, ticket: s.ticket, order: s.order }, { display: 'cooking', ticket: 'preparing', order: 'preparing' });
     await tick(t, ticket, items[1], true);
     s = await state(t, ticket);
     assert.deepEqual({ display: s.display, ticket: s.ticket, order: s.order }, { display: 'ready', ticket: 'ready', order: 'ready' });

@@ -30,7 +30,7 @@ import menuJson from '../public/assets/menu.json';
 import { formatRule46InvoiceNumber, getIndianFinancialYear } from '@/lib/tax/gstEngine';
 import { calculateCheckoutTotals } from '@/lib/tax/checkoutTotals';
 import { businessDate } from '@/utils/businessDate';
-import { orderService, pendingCheckoutKey, readPendingCheckout, RequestRejected, type OutletWorkspace } from '@/services/orderService';
+import { MAX_CHECKOUT_LINES, orderService, pendingCheckoutKey, readPendingCheckout, RequestRejected, type OutletWorkspace } from '@/services/orderService';
 import type { OutletAccess } from '@/lib/auth/operationalAccess';
 import { authService } from '@/lib/auth/authService';
 import {
@@ -567,6 +567,9 @@ export const useAppStore = create<StoreState>((set, get) => ({
     if (resume && !pending) throw new Error('Checkout already resolved. Review today’s orders.');
     if (pending && !resume) throw new Error('Resume the unfinished checkout first.');
     if (!pending && cartItems.length === 0) throw new Error('Add an item before checkout.');
+    if (!pending && cartItems.length > MAX_CHECKOUT_LINES) {
+      throw new Error(`A sale can have at most ${MAX_CHECKOUT_LINES} different items. Remove some lines or split the order.`);
+    }
     const taxResult = calculateCheckoutTotals(cartItems, cartDiscountPercent, settings,
       settings.stateCode ?? outlet?.stateCode ?? state.businesses.find((business) => business.id === state.activeBusinessId)?.stateCode);
     if (!pending && paymentMode === 'cash' && (!Number.isFinite(cashTendered) || cashTendered! < taxResult.grandTotal)) {
@@ -581,7 +584,10 @@ export const useAppStore = create<StoreState>((set, get) => ({
       window.localStorage.setItem(storageKey, JSON.stringify(request));
       const clearPending = () => {
         try {
-          if (readPendingCheckout(window.localStorage, storageKey)?.id === request.id) window.localStorage.removeItem(storageKey);
+          // Compare only the id: a record this register wrote must be removable even if it no
+          // longer passes the saved-checkout schema, or every later checkout stays blocked.
+          const saved = window.localStorage.getItem(storageKey);
+          if (saved !== null && (JSON.parse(saved) as { id?: unknown } | null)?.id === request.id) window.localStorage.removeItem(storageKey);
         } catch {
           // The original checkout result is still valid if browser storage changed during the request.
         }
@@ -841,7 +847,8 @@ export const useAppStore = create<StoreState>((set, get) => ({
         return {
           ...t,
           items: updatedItems,
-          status: allItemsReady ? 'ready' : t.status === 'ready' ? 'cooking' : t.status,
+          // Ticking an item starts work on a new ticket, as pos_ticket does (00031).
+          status: allItemsReady ? 'ready' : t.status === 'ready' || t.status === 'new' ? 'cooking' : t.status,
           readyAt: allItemsReady ? new Date().toISOString() : undefined,
         };
       }

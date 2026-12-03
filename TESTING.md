@@ -31,7 +31,7 @@ This plan has three parts, in the order you should work through them:
 | Types | `npx tsc --noEmit --incremental false` | Clean |
 | Build | `npm run build` | Succeeded, 21 routes |
 
-After Part A was built (same day): `npm test` runs 240 tests in 24 files in about 25 seconds. 219 pass, 0 fail, and 21 are reported as `todo` (known or new problems, listed in A.6). After finding 1 was fixed: 247 tests, 229 pass, 0 fail, 18 todo. After security batch 2 (findings 18, 19, 21 PIN part, 27 and SEC-18, migration `00030`): 250 tests, 236 pass, 0 fail, 14 todo. Lint, type check and build are still clean.
+After Part A was built (same day): `npm test` runs 240 tests in 24 files in about 25 seconds. 219 pass, 0 fail, and 21 are reported as `todo` (known or new problems, listed in A.6). After finding 1 was fixed: 247 tests, 229 pass, 0 fail, 18 todo. After security batch 2 (findings 18, 19, 21 PIN part, 27 and SEC-18, migration `00030`): 250 tests, 236 pass, 0 fail, 14 todo. After the register fixes (findings 16, 17, migration `00031`): 251 tests, 239 pass, 0 fail, 12 todo. Lint, type check and build are still clean.
 
 ### 0.2 What preparing this plan already turned up
 
@@ -44,8 +44,8 @@ After Part A was built (same day): `npm test` runs 240 tests in 24 files in abou
 
 | # | Area | Finding | Where | Test |
 |---|---|---|---|---|
-| 16 | Checkout | A refused cart of more than 100 lines stays saved and blocks every later checkout on that register with "The saved checkout is unreadable". The store saves any size of cart, but the saved-sale reader and the database both cap it at 100 lines, so the saved copy can never be read back and cleared. | `store/index.ts:569-588`, `services/orderService.ts:43` | `CT-STORE-03` (101 lines) |
-| 17 | Kitchen | Ticking items on a ticket that is still "new" is undone straight away, so the ticks are lost and the ticket never becomes ready that way. | `00013_pos_ticket_refund.sql:61-64` | `CT-TKT-11` (new ticket) |
+| 16 | Checkout | **Fixed.** The register now refuses a cart of more than 100 lines before saving it, and always removes the record it wrote when a sale is refused (`store/index.ts`, `CT-STORE-03b`, `03c`). Was: A refused cart of more than 100 lines stays saved and blocks every later checkout on that register with "The saved checkout is unreadable". The store saves any size of cart, but the saved-sale reader and the database both cap it at 100 lines, so the saved copy can never be read back and cleared. | `store/index.ts:569-588`, `services/orderService.ts:43` | `CT-STORE-03` (101 lines) |
+| 17 | Kitchen | **Fixed (00031).** Ticking an item on a "new" ticket now moves it to "cooking" and keeps the tick (`CT-TKT-11`). Was: Ticking items on a ticket that is still "new" is undone straight away, so the ticks are lost and the ticket never becomes ready that way. | `00013_pos_ticket_refund.sql:61-64` | `CT-TKT-11` (new ticket) |
 | 18 | Security | **Fixed (00030).** Every signed-in staff account can `TRUNCATE` every table, including other tenants' data; row-level security does not apply to it. Needs direct SQL access, not reachable through the app's API. Fix: `REVOKE TRUNCATE ON ALL TABLES IN SCHEMA public FROM anon, authenticated`. | `00012:26-28`, `00027`, `00028` revoke only insert/update/delete | `CT-RLS-04b` |
 | 19 | Security | **Fixed (00030).** The anonymous role can run five helper functions (`get_current_profile_id`, `get_user_outlet_ids`, `get_user_tenant_ids`, `has_permission`, `is_platform_admin`). They return nothing useful without a sign-in, so low risk. | `00005:7-40`, `00010`, `00011` | `CT-PICK-06`, `CT-RLS-08b` |
 | 20 | Admin | "Seed demo orders" fails the second time on the same outlet: card and UPI payments reuse the references `DEMO1`–`DEMO5`. | `00024:467, 513` | `CT-ADM-06` |
@@ -495,26 +495,26 @@ Every case in A.3 to A.5 is now an automated test. The original five suites stil
 | `tests/unit/provisionStaff.test.ts` | CT-STAFF | 4 | 3 | 1 known |
 | `tests/unit/csvExport.test.ts` | CT-CSV | 4 | 4 | — |
 | `tests/unit/orderService.test.ts` | CT-PEND | 11 | 11 | — |
-| `tests/unit/store.test.ts` | CT-STORE | 19 | 18 | 1 new |
+| `tests/unit/store.test.ts` | CT-STORE | 20 | 20 | — |
 | `tests/unit/proxySession.test.ts` | CT-MW | 6 | 6 | — |
 | `tests/unit/serverActions.test.ts` | CT-ACC, CT-ACT, CT-CB | 21 | 18 | 3 known |
 | `tests/db/checkoutParity.test.ts` | CT-PAR | 11 | 11 | — |
 | `tests/db/posCheckout.test.ts` | CT-CHK | 20 | 20 | — |
 | `tests/db/posRefund.test.ts` | CT-REF | 11 | 11 | — |
-| `tests/db/posTicket.test.ts` | CT-TKT | 15 | 14 | 1 new |
+| `tests/db/posTicket.test.ts` | CT-TKT | 15 | 15 | — |
 | `tests/db/invoiceCounter.test.ts` | CT-INV | 4 | 4 | — |
 | `tests/db/workspaceAndSession.test.ts` | CT-WSP, CT-SES | 20 | 20 | — |
 | `tests/db/preferencesAndCatalog.test.ts` | CT-PREF, CT-CAT | 18 | 17 | 1 new |
 | `tests/db/pickupAndStaff.test.ts` | CT-PICK, CT-STF | 16 | 16 | — |
 | `tests/db/platformAdmin.test.ts` | CT-ADM | 15 | 10 | 5 new |
 | `tests/db/rowLevelSecurity.test.ts` | CT-RLS | 15 | 14 | 1 known |
-| **Total** | | **245** | **231** | **14** |
+| **Total** | | **246** | **234** | **12** |
 
-`npm test` adds the 5 original suites as one passing test each: 250 tests, 236 pass, 14 todo.
+`npm test` adds the 5 original suites as one passing test each: 251 tests, 239 pass, 12 todo.
 
 Findings 3, 4 and the silently dropped GSTIN are now confirmed by `CT-ACT-09`, `10` and `11`; the staff rollback gap by `CT-STAFF-03`. The new findings are 16 to 26 in section 0.2.
 
-**Source changes.** The CSV cell-escaping helper moved unchanged from `features/reports/ReportsPage.tsx` to `lib/reports/csv.ts` so it can be tested. Finding 1 was then fixed in `lib/tax/checkoutTotals.ts` and migration `00029`, and findings 18, 19, 27, SEC-18 and the PIN part of 21 in migration `00030` (see section 0.2).
+**Source changes.** The CSV cell-escaping helper moved unchanged from `features/reports/ReportsPage.tsx` to `lib/reports/csv.ts` so it can be tested. Finding 1 was then fixed in `lib/tax/checkoutTotals.ts` and migration `00029`, findings 18, 19, 27, SEC-18 and the PIN part of 21 in migration `00030`, finding 16 in `store/index.ts` and finding 17 in migration `00031` (see section 0.2).
 
 **Where the tables above were wrong** (the tests follow the real behaviour)
 
