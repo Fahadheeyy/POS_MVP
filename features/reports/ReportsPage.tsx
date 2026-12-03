@@ -1,5 +1,6 @@
 "use client";
 import { monthlyTaxReport } from '@/lib/tax/monthlyReport';
+import { toCsv } from '@/lib/reports/csv';
 import { businessDate, businessDateDaysAgo } from '@/utils/businessDate';
 import React, { useState } from 'react';
 import { useNavigate } from "@/lib/navigation";
@@ -240,11 +241,7 @@ export const ReportsPage: React.FC = () => {
       ];
     }
 
-    const csvCell = (value: string) => {
-      const escaped = /^[=+@\t\r]|^-(?![0-9]+(?:[.][0-9]+)?$)/.test(value) ? `'${value}` : value;
-      return `"${escaped.replace(/"/g, '""')}"`;
-    };
-    downloadFile(filename, '\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\n'), 'text/csv;charset=utf-8');
+    downloadFile(filename, toCsv(rows), 'text/csv;charset=utf-8');
   };
 
   function downloadFile(name: string, contents: string, type: string) {
