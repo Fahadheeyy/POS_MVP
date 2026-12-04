@@ -137,7 +137,8 @@ export const OrderSuccessfulModal: React.FC<OrderSuccessfulModalProps> = ({
             Order Successful!
           </h2>
           <p className="text-xs text-slate-600 max-w-xs mb-3">
-            Token {order.orderNumber} created · Order queued in kitchen
+            {/* Connected orders are already numbered "Token #N"; offline demo orders are "#N". */}
+            {order.orderNumber.startsWith('Token') ? order.orderNumber : `Token ${order.orderNumber}`} created · Order queued in kitchen
           </p>
 
           {/* Auto-print confirmation notice */}
