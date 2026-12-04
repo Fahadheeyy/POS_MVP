@@ -31,7 +31,7 @@ This plan has three parts, in the order you should work through them:
 | Types | `npx tsc --noEmit --incremental false` | Clean |
 | Build | `npm run build` | Succeeded, 21 routes |
 
-After Part A was built (same day): `npm test` runs 240 tests in 24 files in about 25 seconds. 219 pass, 0 fail, and 21 are reported as `todo` (known or new problems, listed in A.6). After finding 1 was fixed: 247 tests, 229 pass, 0 fail, 18 todo. After security batch 2 (findings 18, 19, 21 PIN part, 27 and SEC-18, migration `00030`): 250 tests, 236 pass, 0 fail, 14 todo. After the register fixes (findings 16, 17, migration `00031`): 251 tests, 239 pass, 0 fail, 12 todo. Lint, type check and build are still clean.
+After Part A was built (same day): `npm test` runs 240 tests in 24 files in about 25 seconds. 219 pass, 0 fail, and 21 are reported as `todo` (known or new problems, listed in A.6). After finding 1 was fixed: 247 tests, 229 pass, 0 fail, 18 todo. After security batch 2 (findings 18, 19, 21 PIN part, 27 and SEC-18, migration `00030`): 250 tests, 236 pass, 0 fail, 14 todo. After the register fixes (findings 16, 17, migration `00031`): 251 tests, 239 pass, 0 fail, 12 todo. After the GST numbering fixes (findings 5, 20, 26, 29, 30, migration `00032`): 254 tests, 243 pass, 0 fail, 11 todo. Lint, type check and build are still clean.
 
 ### 0.2 What preparing this plan already turned up
 
@@ -48,15 +48,17 @@ After Part A was built (same day): `npm test` runs 240 tests in 24 files in abou
 | 17 | Kitchen | **Fixed (00031).** Ticking an item on a "new" ticket now moves it to "cooking" and keeps the tick (`CT-TKT-11`). Was: Ticking items on a ticket that is still "new" is undone straight away, so the ticks are lost and the ticket never becomes ready that way. | `00013_pos_ticket_refund.sql:61-64` | `CT-TKT-11` (new ticket) |
 | 18 | Security | **Fixed (00030).** Every signed-in staff account can `TRUNCATE` every table, including other tenants' data; row-level security does not apply to it. Needs direct SQL access, not reachable through the app's API. Fix: `REVOKE TRUNCATE ON ALL TABLES IN SCHEMA public FROM anon, authenticated`. | `00012:26-28`, `00027`, `00028` revoke only insert/update/delete | `CT-RLS-04b` |
 | 19 | Security | **Fixed (00030).** The anonymous role can run five helper functions (`get_current_profile_id`, `get_user_outlet_ids`, `get_user_tenant_ids`, `has_permission`, `is_platform_admin`). They return nothing useful without a sign-in, so low risk. | `00005:7-40`, `00010`, `00011` | `CT-PICK-06`, `CT-RLS-08b` |
-| 20 | Admin | "Seed demo orders" fails the second time on the same outlet: card and UPI payments reuse the references `DEMO1`–`DEMO5`. | `00024:467, 513` | `CT-ADM-06` |
+| 20 | Admin | **Fixed (00032).** Each demo payment gets its own reference (`CT-ADM-06`). Was: "Seed demo orders" fails the second time on the same outlet: card and UPI payments reuse the references `DEMO1`–`DEMO5`. | `00024:467, 513` | `CT-ADM-06` |
 | 21 | Admin | **PIN part fixed (00030); audit reasons still open.** Updating an outlet, archiving an outlet and seeding demo orders take no audit reason, and seeding writes no audit row at all. Outlet updates log the raw payload, including the owner PIN. | `00024:226-380, 385-521` | `CT-ADM-03c` to `03e` |
 | 22 | Admin | A bad GSTIN in an admin outlet update shows a raw database error ("violates check constraint", "value too long"). | `00024` | `CT-ADM-05` |
 | 23 | Menu | A price of exactly ₹10,00,00,000 passes the check but overflows the column (max ₹9,99,99,999.99) with "numeric field overflow". | `00015:23` vs `00003:30, 63` | `CT-CAT-03b` |
 | 24 | Tax | A long invoice prefix cuts digits off the sequence number, so different invoices can get the same number. Only the demo store uses this formatter today, with short prefixes. | `lib/tax/gstEngine.ts:279-295` | `CT-TAX-12b` |
 | 25 | Admin | A super admin with no staff profile cannot check out: the sale fails with a raw foreign-key error (23503). Nothing is written. | `00017` + `00024` session fallback | `CT-CHK-18` (pinned) |
-| 26 | Tax | With GST off, a sale still draws an `INV/…` number and the receipt prints it as "Invoice No (Rule 46)", but no invoice row exists. | `00017`, `ReceiptModal.tsx:64` | `CT-CHK-12` (pinned) |
+| 26 | Tax | **Fixed (00032).** No invoice number is drawn when no invoice is issued; the receipt shows the invoice line only on a tax invoice (`CT-CHK-12`). Was: With GST off, a sale still draws an `INV/…` number and the receipt prints it as "Invoice No (Rule 46)", but no invoice row exists. | `00017`, `ReceiptModal.tsx:64` | `CT-CHK-12` (pinned) |
 | 27 | Security | **Fixed (00030).** The owner PIN set in the admin console was stored in plain text in the outlet's settings, and every staff member at the outlet received those settings with the register, so any cashier or kitchen account could read it. It was also copied into each order's snapshot, each invoice snapshot and the audit log. Now only the admin console sees it, and the migration removes the copies already stored. Found while fixing finding 21. | `00012` `pos_outlet_settings`, `00024:145,326,356` | `CT-ADM-03f` to `03h` |
 | 28 | Checkout | **Fixed.** The success panel read "Token Token #N created": connected orders are already numbered "Token #N" (`00029:93`) and the panel added "Token " again. Found while writing `MANUAL_TESTING_GUIDE.md`. | `features/payment/OrderSuccessfulModal.tsx:140` | `MT-PAY-02` |
+| 29 | Tax | **Fixed (00032).** Every outlet counted invoices from its own counter with the same `INV/YY/` prefix, so outlets sharing one GSTIN issued the same invoice number twice, breaking Rule 46(b). Invoices and credit notes now have one series per GSTIN and financial year; an outlet that changes GSTIN never reuses its own numbers; existing counters carry over. Found by the production-readiness review. | `00013:147-158`, `00029:92` | `CT-INV-02b`, `05`, `06` |
+| 30 | Admin | **Fixed (00032).** "Seed demo orders" wrote five real invoices into a live outlet's invoice series. Demo orders now get tokens but no invoices, and seeding is refused once an outlet has a real sale. Found by the production-readiness review. | `00024:458, 515` | `CT-ADM-06`, `06b` |
 
 **Part C rows now out of date** (found while writing `MANUAL_TESTING_GUIDE.md`, which already uses the current behaviour): `MT-PAY-22` and `MT-SET-06` hit finding 26; `MT-KDS-07`: since finding 17 was fixed, ticking an item on an Incoming ticket moves it to "In preparation"; `MT-KDS-25`: the button is "Return to Ready"; `MT-KDS-24`: "Print ticket (KOT)"; `MT-REF-07`: the reference field is required, so the browser blocks an empty one first; section 1.3: "Add Staff" cannot assign an existing cashier to a second outlet (`lib/operations/provisionStaff.ts:64`), use an `outlet_memberships` row; the kitchen target is 12 minutes in `/settings` but the admin outlet editor fills in and saves 7 (`features/admin/AdminPortalPage.tsx:457`); `MT-PRN-05`: auto-print is already on by default.
 
@@ -68,7 +70,7 @@ After Part A was built (same day): `npm test` runs 240 tests in 24 files in abou
 |---|---|---|---|---|
 | 3 | Security | Onboarding an owner with an email that already exists resets that person's password and overwrites their profile. Super-admin only, but the same class of flaw as the fixed SEC-01. | `app/admin/actions.ts:188-197, 298-306` | `MT-ADM-12`, `CT-ACT-09` |
 | 4 | Data | Owner onboarding and add-outlet write 7+ tables one after another with no rollback. A failure midway leaves orphan rows. | `app/admin/actions.ts` | `MT-ADM-13`, `CT-ACT-10` |
-| 5 | Tax | Invoices and credit notes share one counter per outlet and year, and token numbers come from the same counter. Every refund leaves a gap in the invoice series. | `00013:154-158`, `00017:87-88` | `MT-REF-13`, `CT-INV-03` |
+| 5 | Tax | **Fixed (00032).** Credit notes and tokens now have their own series (`CT-INV-03`). Was: Invoices and credit notes share one counter per outlet and year, and token numbers come from the same counter. Every refund leaves a gap in the invoice series. | `00013:154-158`, `00017:87-88` | `MT-REF-13`, `CT-INV-03` |
 | 6 | Checkout | An empty cash field counts as ₹0, so a cash checkout fails until "Exact" is tapped. A tendered amount is not reset when the cart changes. | `POSPage.tsx:612`, `store/index.ts:572` | `MT-PAY-03`, `MT-PAY-07` |
 | 7 | Checkout | There is no UPI or card reference field. Digital sales are always saved with no reference. | `POSPage.tsx:182` | `MT-PAY-10` |
 | 8 | Kitchen | The sound toggle does nothing, there is no new-order chime, the prep note is saved but never shown, "Hold ticket" does nothing, and the kitchen printout leaves out modifiers. | `KDSPage.tsx`, `TicketActionsMenu.tsx` | `MT-KDS-20` to `MT-KDS-27` |
@@ -505,19 +507,19 @@ Every case in A.3 to A.5 is now an automated test. The original five suites stil
 | `tests/db/posCheckout.test.ts` | CT-CHK | 20 | 20 | — |
 | `tests/db/posRefund.test.ts` | CT-REF | 11 | 11 | — |
 | `tests/db/posTicket.test.ts` | CT-TKT | 15 | 15 | — |
-| `tests/db/invoiceCounter.test.ts` | CT-INV | 4 | 4 | — |
+| `tests/db/invoiceCounter.test.ts` | CT-INV | 7 | 7 | — |
 | `tests/db/workspaceAndSession.test.ts` | CT-WSP, CT-SES | 20 | 20 | — |
 | `tests/db/preferencesAndCatalog.test.ts` | CT-PREF, CT-CAT | 18 | 17 | 1 new |
 | `tests/db/pickupAndStaff.test.ts` | CT-PICK, CT-STF | 16 | 16 | — |
-| `tests/db/platformAdmin.test.ts` | CT-ADM | 15 | 10 | 5 new |
+| `tests/db/platformAdmin.test.ts` | CT-ADM | 15 | 11 | 4 new |
 | `tests/db/rowLevelSecurity.test.ts` | CT-RLS | 15 | 14 | 1 known |
-| **Total** | | **246** | **234** | **12** |
+| **Total** | | **249** | **238** | **11** |
 
-`npm test` adds the 5 original suites as one passing test each: 251 tests, 239 pass, 12 todo.
+`npm test` adds the 5 original suites as one passing test each: 254 tests, 243 pass, 11 todo.
 
 Findings 3, 4 and the silently dropped GSTIN are now confirmed by `CT-ACT-09`, `10` and `11`; the staff rollback gap by `CT-STAFF-03`. The new findings are 16 to 26 in section 0.2.
 
-**Source changes.** The CSV cell-escaping helper moved unchanged from `features/reports/ReportsPage.tsx` to `lib/reports/csv.ts` so it can be tested. Finding 1 was then fixed in `lib/tax/checkoutTotals.ts` and migration `00029`, findings 18, 19, 27, SEC-18 and the PIN part of 21 in migration `00030`, finding 16 in `store/index.ts` and finding 17 in migration `00031` (see section 0.2).
+**Source changes.** The CSV cell-escaping helper moved unchanged from `features/reports/ReportsPage.tsx` to `lib/reports/csv.ts` so it can be tested. Finding 1 was then fixed in `lib/tax/checkoutTotals.ts` and migration `00029`, findings 18, 19, 27, SEC-18 and the PIN part of 21 in migration `00030`, finding 16 in `store/index.ts`, finding 17 in migration `00031`, and findings 5, 20, 26, 29 and 30 in migration `00032` (see section 0.2).
 
 **Where the tables above were wrong** (the tests follow the real behaviour)
 

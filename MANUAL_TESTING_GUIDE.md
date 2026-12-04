@@ -14,7 +14,7 @@
 
 | Fixed (checks should now pass) | Still open (expect the known behaviour) |
 |---|---|
-| 1 (checkout totals, migration `00029`), 28 ("Token Token" on the success panel), 16 (100+ line cart no longer blocks the register), 17 (kitchen ticks kept on "new" tickets, migration `00031`), 18 and 19 (TRUNCATE and anonymous helper access, `00030`), 27 (owner PIN no longer sent to staff, `00030`), 21 PIN part (`00030`) | 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21 (audit reasons), 22, 23, 24, 25, 26 |
+| 1 (checkout totals, migration `00029`), 5, 20, 26, 29 and 30 (invoice and token numbering, `00032`), 28 ("Token Token" on the success panel), 16 (100+ line cart no longer blocks the register), 17 (kitchen ticks kept on "new" tickets, migration `00031`), 18 and 19 (TRUNCATE and anonymous helper access, `00030`), 27 (owner PIN no longer sent to staff, `00030`), 21 PIN part (`00030`) | 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 21 (audit reasons), 22, 23, 24, 25 |
 
 ---
 
@@ -413,7 +413,7 @@ Write every sale on your tally sheet (token, items, mode, total). Sessions 8, 9 
 | 5.25 | Make a card sale and reload. | Note which mode is preselected. It should follow the outlet default. | MT-PAY-13 |
 | 5.26 | Tap Checkout twice quickly. Then make three sales in a row. | One order only; the button shows "Saving order…" and is disabled. Token numbers rise by one each time. | MT-PAY-14, MT-PAY-21 |
 | 5.27 | Owner window: Settings → Taxes → "12%" → Save. Wait 12 seconds. Sell QA Tea. Set it back to 5%. | CGST 11.94, SGST 11.94, total ₹223. | MT-SET-05 |
-| 5.28 | Owner: untick "Enable GST on Orders" and save. Sell QA Paise. Re-enable. | Total ₹39.95, no tax, tax line "Non-GST (₹0.00)", receipt headed "TOKEN RECEIPT". Part C expects no invoice number. **(known issue: finding 26)** "Invoice No (Rule 46)" still prints an `INV/…` number although no invoice row exists. | MT-PAY-22, MT-SET-06 |
+| 5.28 | Owner: untick "Enable GST on Orders" and save. Sell QA Paise. Re-enable. | Total ₹39.95, no tax, tax line "Non-GST (₹0.00)", receipt headed "TOKEN RECEIPT". (fixed: finding 26 — should now pass) No "Invoice No (Rule 46)" line and no `INV/…` number. | MT-PAY-22, MT-SET-06 |
 | 5.29 | Admin: toggle "Indian GST Tax Engine" off for Daybreak, sell QA Tea, toggle it back on. | Tax drops at the next POS refresh, then returns. | (MT-ADM-18) |
 | 5.30 | With QA Tea in the cart, have the manager change its price (Session 3 editor), then check out within 12 seconds. | "Menu prices or taxes changed. Review the cart and try again." No order. After the next refresh the cart shows the new price. Put the price back. Old orders keep the old price. | MT-PAY-15, MT-MENU-05 |
 | 5.31 | Fill the cart, click on an empty part of the page, press Enter. Then tap a product card and press Enter. | Enter on the page body checks out. **Known:** after tapping a card, Enter adds the product again. | MT-PAY-17, MT-PAY-18 |
@@ -545,7 +545,7 @@ The refund dialog ("Authorize refund") has "Supervisor email", "Supervisor passw
 | 8.7 | Look for a "refunded" filter or badge. | **Known:** none; refunded orders appear as "cancelled". | MT-REF-18 |
 | 8.8 | Open "Today's Sales". | Total and "Cash in Drawer" have both dropped by ₹209. | MT-REF-19 |
 | 8.9 | Reprint the refunded order. | "Credit Note (Sec 34)" with a `CN/26/…` number. Because invoices and credit notes share a counter, the credit-note number continues the invoice series. | MT-REF-10, MT-PRN-10 |
-| 8.10 | Make a new sale and read its invoice number. | **(known issue: finding 5)** it skips one number, the one the credit note took. Ask your accountant whether gaps are allowed. | MT-REF-13 |
+| 8.10 | Make a new sale and read its invoice number. Read the credit note number from 8.x. | (fixed: finding 5 — should now pass) The invoice number follows the previous invoice with no gap; credit notes have their own `CN/YY/…` series. | MT-REF-13 |
 | 8.11 | Refund a UPI order: first leave the reference empty, then type a single space, then `UPI-REV-123`. | Empty: the browser blocks it (the field is required for card and UPI). A space: "Enter the refund reference from the payment provider or terminal". **NEW vs Part C:** `MT-REF-07` expects that message for an empty field; the screen stops it first (`features/orders/TodayOrdersPage.tsx:455`, `components/ManagerPinModal.tsx:65`). With `UPI-REV-123`: recorded. | MT-REF-07, MT-REF-08 |
 | 8.12 | Refund an order whose ticket is still on the kitchen board and the pickup board. | The ticket leaves both within their refresh times (about 6 s and 3 s). | MT-REF-09, MT-PICK-07 |
 | 8.13 | In Studio, read `credit_notes`, `payments` and `audit_logs` for that order. | One credit note equal to the invoice; payment `refunded` with the reference and approver; one `order.refunded` audit row naming the manager. | MT-REF-11 |
@@ -625,7 +625,7 @@ The report select lists "1. Sales Summary" to "10. GST monthly working papers". 
 | 9.41 | Hand your accountant one month's CSV and JSON. | They can reconcile it to the receipts without asking what a column means. It is a working paper, not the GST portal's upload format. | MT-REP-21 |
 | 9.42 | As cashier, open `/owner/reports`. | "Access restricted". | MT-REP-22 |
 | 9.43 | With 5,000 orders in history (use "Seed Demo" repeatedly on QA Branch, or a SQL script), open Reports. | It loads. Note the time. | MT-REP-23 |
-| 9.44 | Admin → QA Branch → "Seed Demo". Then click it again. Never on a live outlet. | Five orders with real invoice numbers. **(known issue: finding 20)** the second run fails because card and UPI references repeat. | MT-ADM-23 |
+| 9.44 | Admin → QA Branch (an outlet with no real sales) → "Seed Demo". Then click it again. Then try it on Daybreak, which has real sales. | (fixed: finding 20 — should now pass) Each run adds five demo orders with new tokens and **no** invoice numbers; the second run works. Daybreak is refused: "Demo orders can only be added to an outlet that has no real sales". | MT-ADM-23 |
 
 ---
 
@@ -809,7 +809,7 @@ After this session, walk the open items in `SECURITY_AUDIT.md` (SEC-04 to SEC-07
 | 13.9 | Count the cash drawer. | Equals "Cash in Drawer" in "Today's Sales". | MT-E2E-09 |
 | 13.10 | Add up the card and UPI terminal totals. | Equal the Card and UPI figures in Reports → "4. Payment-mode Report". | MT-E2E-10 |
 | 13.11 | The owner opens the dashboard and Reports for today. | Orders, net collections and GST match the tally sheet. | MT-E2E-11 |
-| 13.12 | List today's invoice numbers (receipts or Studio). | No duplicates. Gaps appear only where a credit note took a number (finding 5). | MT-E2E-12 |
+| 13.12 | List today's invoice numbers (receipts or Studio), across every outlet that shares a GSTIN. | No duplicates and no gaps; credit notes use their own `CN/` series (findings 5 and 29 fixed). | MT-E2E-12 |
 | 13.13 | Next morning, open every screen. Check the ticket left in 6.30. | Today's Orders is empty; the kitchen shows only unfinished tickets (including 6.30's); yesterday is in Reports. | MT-E2E-13, MT-KDS-34 |
 | 13.14 | Export the day's GST report and working papers. | Totals equal the sum of the printed receipts. | MT-E2E-14 |
 | 13.15 | Fill the sign-off table at the end of `TESTING.md` from your results. | Release rule: every P1 in C.1–C.8, C.20 and C.24 passes, and every "Known:" item on a P1 case is fixed or accepted in writing. | — |

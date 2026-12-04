@@ -191,9 +191,8 @@ describe('CT-CHK pos_checkout', () => {
     assert.equal(order.roundingAdjustment, 0);
     assert.equal(order.total, 99.5, 'not rounded to the rupee');
     assert.equal(order.orderNumber, 'Token #1');
-    // Pinned: the token comes from the invoice counter, so an INV/ number is still drawn and kept
-    // in the order snapshot (the receipt prints it as "Invoice No (Rule 46)") with no invoice row.
-    assert.equal(order.invoiceNumber, invoiceNo(1));
+    // Finding 26 (fixed in 00032): no invoice is issued, so no INV/ number is drawn either.
+    assert.equal(order.invoiceNumber, null);
     const invoices = await inspect(t, 'SELECT * FROM public.invoices WHERE order_id = $1', [order.id]);
     assert.equal(invoices.length, 0);
   }));

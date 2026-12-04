@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { calculateCheckoutTotals } from '../../lib/tax/checkoutTotals';
 import { readFile } from 'node:fs/promises';
 import { cartLine, createTestDatabase, ids, type TestDb, type UserKey } from '../helpers/db';
-import { checkout } from './posFlows';
+import { checkout, invoiceNo } from './posFlows';
 
 const SUPER_ADMIN_ONLY = /Platform super admin access required/;
 
@@ -295,54 +295,51 @@ describe('CT-ADM platform admin functions', () => {
     } finally { await t.close(); }
   });
 
-  /** Makes one real sale, then seeds `times`; checks order count and the invoice series. */
-  async function seedAfterSale(t: TestDb, times: number) {
-    // One real sale first, so the seeded invoices must continue an existing series.
+  /** A real cash sale through pos_checkout, as the cashier. */
+  async function realSale(t: TestDb) {
     await t.as('cashier');
     const ws = await t.one('public.get_register_workspace($1,$2)', [ids.outlet, 'counter']);
     const product = ws.products.find((p: any) => p.isAvailable && p.price > 0 && !p.addOnGroupIds?.length);
     const client = calculateCheckoutTotals([cartLine(product, 1)] as any, 0, ws.settings, ws.settings.stateCode);
-    const sale = await t.one('public.pos_checkout($1,$2)', [{
+    return t.one('public.pos_checkout($1,$2)', [{
       id: crypto.randomUUID(), orderType: 'takeaway', paymentMode: 'cash', discountPercent: 0,
       expectedTotal: client.grandTotal, cashTendered: client.grandTotal,
       items: [{ productId: product.id, quantity: 1, addOns: [] }],
     }, ids.outlet]);
-    const prefix = sale.invoiceNumber.replace(/\d+$/, '');
-    const first = Number(sale.invoiceNumber.slice(prefix.length));
-
-    await t.as(null);
-    const ordersBefore = await t.one('(SELECT count(*)::int FROM public.orders WHERE outlet_id = $1)', [ids.outlet]);
-
-    await t.as('admin');
-    for (let i = 0; i < times; i++) assert.equal(await t.one('public.seed_platform_demo_orders($1)', [ids.outlet]), 5);
-
-    await t.as(null);
-    assert.equal(await t.one('(SELECT count(*)::int FROM public.orders WHERE outlet_id = $1)', [ids.outlet]), ordersBefore + 5 * times);
-    const seeded = (await t.rows<{ invoice_number: string }>(
-      'SELECT invoice_number FROM public.invoices WHERE outlet_id = $1 AND order_id <> $2 ORDER BY invoice_number',
-      [ids.outlet, sale.id],
-    )).map((r) => r.invoice_number);
-    const expected = Array.from({ length: 5 * times }, (_, i) => prefix + String(first + 1 + i).padStart(6, '0'));
-    assert.deepEqual(seeded, expected);
-    // The counter has moved past them: the next sale gets the following number.
-    assert.equal(await t.one('(SELECT next_number::int FROM public.invoice_sequences WHERE outlet_id = $1)', [ids.outlet]), first + 1 + 5 * times);
   }
 
-  // The second call fails: seed_platform_demo_orders gives the upi/card payments the fixed
-  // references 'DEMO1'..'DEMO5' (00024_platform_admin_workspace.sql:513), which collide with the
-  // first run on the unique index pos_payment_reference (outlet_id, payment_method, reference_number):
-  // 23505 duplicate key ... Key (outlet_id, payment_method, reference_number)=(<outlet>, upi, DEMO1).
-  test('CT-ADM-06 seed_platform_demo_orders twice: ten orders; invoice numbers continue the series', { todo: 'NEW: second seed fails on pos_payment_reference (fixed DEMO1..5 references)' }, async () => {
+  // Finding 20 and readiness item 4 (fixed in 00032): demo orders take tokens but never invoice
+  // numbers, each card or UPI payment gets its own reference, so seeding twice works, and the
+  // first real sale still gets invoice 1.
+  test('CT-ADM-06 seed_platform_demo_orders twice: ten orders, no invoices, the invoice series untouched', async () => {
     const t = await base.fresh();
     try {
-      await seedAfterSale(t, 2);
+      await t.as('admin');
+      for (let i = 0; i < 2; i++) assert.equal(await t.one('public.seed_platform_demo_orders($1)', [ids.outlet]), 5);
+      await t.as(null);
+      const seeded = await t.rows<{ order_number: string; demo: boolean; invoice: string | null }>(
+        `SELECT order_number, (pos_snapshot->>'isDemo')::boolean AS demo, pos_snapshot->>'invoiceNumber' AS invoice
+         FROM public.orders WHERE outlet_id = $1 ORDER BY created_at, order_number`, [ids.outlet]);
+      assert.equal(seeded.length, 10);
+      assert.equal(new Set(seeded.map((r) => r.order_number)).size, 10, 'tokens are unique');
+      assert.ok(seeded.every((r) => r.demo && r.invoice === null));
+      assert.equal(await t.one('(SELECT count(*)::int FROM public.invoices WHERE outlet_id = $1)', [ids.outlet]), 0);
+
+      const sale = await realSale(t);
+      assert.equal(sale.invoiceNumber, invoiceNo(1), 'demo orders used no invoice numbers');
+      assert.equal(sale.orderNumber, 'Token #11', 'tokens continue after the demo orders');
     } finally { await t.close(); }
   });
 
-  test('CT-ADM-06b seed_platform_demo_orders once: five orders continuing the invoice series', async () => {
+  test('CT-ADM-06b seed_platform_demo_orders is refused once the outlet has a real sale', async () => {
     const t = await base.fresh();
     try {
-      await seedAfterSale(t, 1);
+      await realSale(t);
+      await t.as('admin');
+      await assert.rejects(t.one('public.seed_platform_demo_orders($1)', [ids.outlet]),
+        /Demo orders can only be added to an outlet that has no real sales/);
+      await t.as(null);
+      assert.equal(await t.one('(SELECT count(*)::int FROM public.orders WHERE outlet_id = $1)', [ids.outlet]), 1);
     } finally { await t.close(); }
   });
 });

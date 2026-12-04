@@ -171,13 +171,13 @@ describe('CT-REF pos_refund', () => {
     const order = await checkout(t, 'cashier');
     await t.as('manager');
     await refund(t, order.id, 'First reason', null);
-    const [before] = await inspect(t, 'SELECT next_number FROM public.invoice_sequences WHERE outlet_id = $1', [ids.outlet]);
+    const counters = 'SELECT document_type, next_number::int AS next FROM public.document_sequences ORDER BY 1';
+    const before = await inspect(t, counters);
     await t.as('manager');
     await refund(t, order.id, 'Second reason', null); // returns without an error
     assert.equal((await inspect(t, 'SELECT * FROM public.credit_notes')).length, 1);
     assert.equal((await inspect(t, "SELECT * FROM public.audit_logs WHERE action = 'order.refunded'")).length, 1);
     assert.equal((await orderRow(t, order.id)).cancellation_reason, 'First reason');
-    const [afterRow] = await inspect(t, 'SELECT next_number FROM public.invoice_sequences WHERE outlet_id = $1', [ids.outlet]);
-    assert.equal(afterRow.next_number, before.next_number, 'no number drawn');
+    assert.deepEqual(await inspect(t, counters), before, 'no number drawn');
   }));
 });

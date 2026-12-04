@@ -14,6 +14,9 @@ interface ReceiptModalProps {
 
 export const ReceiptSlip: React.FC<{ order: Order; settings: any }> = ({ order, settings: currentSettings }) => {
   const settings = order.receiptSettings ?? currentSettings;
+  // A tax invoice needs GST on and an invoice number. GST-off sales and demo orders get none
+  // (00032); older GST-off orders still carry a number that has no invoice behind it.
+  const isTaxInvoice = settings.isGstEnabled !== false && Boolean(order.invoiceNumber);
   return (
     <div className="bg-white border border-gray-200 rounded-b-2xl w-full p-6 pt-8 shadow-modal text-gray-900 font-sans relative printable-receipt">
       {/* Header */}
@@ -47,7 +50,7 @@ export const ReceiptSlip: React.FC<{ order: Order; settings: any }> = ({ order, 
         )}
         <div className="mt-2 py-1 px-3 rounded-lg bg-slate-100 border border-slate-200 inline-block">
           <span className="text-xs font-bold text-slate-800 uppercase tracking-wide">
-            {settings.isGstEnabled !== false ? 'TAX INVOICE' : 'TOKEN RECEIPT'}
+            {isTaxInvoice ? 'TAX INVOICE' : 'TOKEN RECEIPT'}
           </span>
         </div>
       </div>
@@ -58,12 +61,12 @@ export const ReceiptSlip: React.FC<{ order: Order; settings: any }> = ({ order, 
           <span className="text-gray-500">Order Token</span>
           <span className="font-black text-sm text-blue-700 font-mono">{order.orderNumber}</span>
         </div>
-        <div className="flex justify-between items-center">
-          <span className="text-gray-500">Invoice No (Rule 46)</span>
-          <span className="font-bold text-[11px] text-gray-800 font-mono">
-            {order.invoiceNumber || 'Unavailable'}
-          </span>
-        </div>
+        {isTaxInvoice && (
+          <div className="flex justify-between items-center">
+            <span className="text-gray-500">Invoice No (Rule 46)</span>
+            <span className="font-bold text-[11px] text-gray-800 font-mono">{order.invoiceNumber}</span>
+          </div>
+        )}
         {order.creditNoteNumber && (
           <div className="flex justify-between items-center text-red-600 bg-red-50 px-2 py-0.5 rounded">
             <span className="font-bold">Credit Note (Sec 34)</span>
