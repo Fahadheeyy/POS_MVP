@@ -14,7 +14,7 @@
 
 | Fixed (checks should now pass) | Still open (expect the known behaviour) |
 |---|---|
-| 1 (checkout totals, migration `00029`), 5, 20, 26, 29 and 30 (invoice and token numbering, `00032`), 28 ("Token Token" on the success panel), 16 (100+ line cart no longer blocks the register), 17 (kitchen ticks kept on "new" tickets, migration `00031`), 18 and 19 (TRUNCATE and anonymous helper access, `00030`), 27 (owner PIN no longer sent to staff, `00030`), 21 PIN part (`00030`), 31 (tax invoice fields and business GSTIN billing, `00033`) | 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 21 (audit reasons), 22, 23, 24, 25 |
+| 1 (checkout totals, migration `00029`), 5, 20, 26, 29 and 30 (invoice and token numbering, `00032`), 28 ("Token Token" on the success panel), 16 (100+ line cart no longer blocks the register), 17 (kitchen ticks kept on "new" tickets, migration `00031`), 18 and 19 (TRUNCATE and anonymous helper access, `00030`), 27 (owner PIN no longer sent to staff, `00030`), 21 PIN part (`00030`), 31 (tax invoice fields and business GSTIN billing, `00033`), 32 (plan limits and subscription status, `00034`) | 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 21 (audit reasons), 22, 23, 24, 25 |
 
 ---
 
@@ -172,10 +172,15 @@ Open tenant B with "View Details" on its owner row.
 
 | # | Do | Expect | IDs |
 |---|---|---|---|
-| 1.22 | Look at the page. | Tenant name, `slug · status`, then sections "Outlets", "Subscription plan", "Feature overrides", "Recent activity". | — |
+| 1.22 | Look at the page. | Tenant name, `slug · status`, then sections "Outlets", "Subscription and billing", "Feature overrides", "Recent activity". "Subscription and billing" shows the plan, its state, "Paid until <date>" and "Outlets x of y · Staff accounts x of y". | MT-ADM-36 |
 | 1.23 | On QA Cafe B, set "Outlet status" to "Temporarily closed" and leave "Reason for change" empty. Then add a reason and click "Save outlet status". Set it back to "Active" the same way. | Blocked without a reason. With one: "Configuration saved." and the change and reason appear in "Recent activity". While closed, owner B cannot sign in to it. | MT-ADM-27, MT-ADM-28 |
 | 1.24 | Under "Add outlet", enter code `ab c`, PIN code `012345`, phone `123`, then click "Create outlet". Then try a code that is already in use. | "Check the form fields and try again." Then "This outlet code is already in use." | MT-ADM-29, MT-ADM-30 |
-| 1.25 | Under "Subscription plan", choose a plan, give a reason and click "Assign plan". | "Configuration saved." and an entry in "Recent activity". | MT-ADM-31 |
+| 1.25 | Under "Subscription and billing", choose a plan, give a reason and click "Assign plan". | "Configuration saved." and an entry in "Recent activity". | MT-ADM-31 |
+| 1.25a | Assign "Starter QSR" (1 outlet). Under "Add outlet", create a second outlet. Then assign "Growth Multi-Branch" again. | The outlet is refused: "The plan limit stops this: upgrade the plan, archive an outlet or disable staff first." (fixed: finding 32) | MT-ADM-37 |
+| 1.25b | Set "Billing status" to "Suspended" with a reason; "Save billing". Sign in as owner B on `/pos` and try a sale; open Today's Orders and `/owner/reports`. | Red banner "Your subscription is suspended … New sales are paused." Checkout fails with "Billing is paused because this business's subscription has ended. Ask the owner to renew it." Orders and reports still open. | MT-ADM-38 |
+| 1.25c | Back as admin: "Active", "Paid until" 3 days ago, "Save billing". Reload `/pos` as owner B and sell. | Amber banner "Payment overdue: billing stops after <that date + 7 days>". The sale goes through. | MT-ADM-39 |
+| 1.25d | Set "Active" with "Paid until" a month ahead. Reload `/pos`. | No banner; sales work. "Recent activity" lists each `subscription.updated` with its reason. | MT-ADM-38 |
+| 1.25e | In Studio set `subscription_plans.max_users` for B's plan to B's current staff count. Invite a cashier from the outlet's invitation form. Set the value back. | "The <plan> plan allows N staff accounts. Disable a staff account or upgrade the plan." No invitation is created. | MT-ADM-40 |
 | 1.26 | Under "Feature overrides", set one feature (for example kds) to "Disable" with a reason and click "Save override". Sign in as owner B and look for that feature. Then set it back to "Use plan default". | Saved and logged. Note whether the feature really disappears. | MT-ADM-32 |
 | 1.27 | Read "Recent activity". | **Known:** the onboarding from 1.13 is not listed. Check again after the archive in Session 10. | MT-ADM-33 |
 
@@ -841,7 +846,7 @@ Copy this for each run. Tick the individual rows in `TESTING.md` Part C as you g
 | 12 Resilience and layouts | | | |
 | 13 Full service and sign-off | | | |
 
-**Fixed-finding re-checks:** finding 1 (5.34) ☐ · 16 (5.35) ☐ · 17 (6.5) ☐ · 18 (11.15) ☐ · 19 (11.14) ☐ · 27 and 21-PIN (11.26) ☐ · 31 (5.37, 5.44, 5.44a, 5.44b, 9.40b) ☐
+**Fixed-finding re-checks:** finding 1 (5.34) ☐ · 16 (5.35) ☐ · 17 (6.5) ☐ · 18 (11.15) ☐ · 19 (11.14) ☐ · 27 and 21-PIN (11.26) ☐ · 31 (5.37, 5.44, 5.44a, 5.44b, 9.40b) ☐ · 32 (1.25a–1.25e) ☐
 
 ## How to report a bug
 

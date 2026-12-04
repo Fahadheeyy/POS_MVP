@@ -31,7 +31,7 @@ This plan has three parts, in the order you should work through them:
 | Types | `npx tsc --noEmit --incremental false` | Clean |
 | Build | `npm run build` | Succeeded, 21 routes |
 
-After Part A was built (same day): `npm test` runs 240 tests in 24 files in about 25 seconds. 219 pass, 0 fail, and 21 are reported as `todo` (known or new problems, listed in A.6). After finding 1 was fixed: 247 tests, 229 pass, 0 fail, 18 todo. After security batch 2 (findings 18, 19, 21 PIN part, 27 and SEC-18, migration `00030`): 250 tests, 236 pass, 0 fail, 14 todo. After the register fixes (findings 16, 17, migration `00031`): 251 tests, 239 pass, 0 fail, 12 todo. After the GST numbering fixes (findings 5, 20, 26, 29, 30, migration `00032`): 254 tests, 243 pass, 0 fail, 11 todo. After the receipt fixes (finding 31, migration `00033`): 266 tests, 255 pass, 0 fail, 11 todo. Lint, type check and build are still clean.
+After Part A was built (same day): `npm test` runs 240 tests in 24 files in about 25 seconds. 219 pass, 0 fail, and 21 are reported as `todo` (known or new problems, listed in A.6). After finding 1 was fixed: 247 tests, 229 pass, 0 fail, 18 todo. After security batch 2 (findings 18, 19, 21 PIN part, 27 and SEC-18, migration `00030`): 250 tests, 236 pass, 0 fail, 14 todo. After the register fixes (findings 16, 17, migration `00031`): 251 tests, 239 pass, 0 fail, 12 todo. After the GST numbering fixes (findings 5, 20, 26, 29, 30, migration `00032`): 254 tests, 243 pass, 0 fail, 11 todo. After the receipt fixes (finding 31, migration `00033`): 266 tests, 255 pass, 0 fail, 11 todo. After plan limits and subscription status (finding 32, migration `00034`): 281 tests, 271 pass, 0 fail, 10 todo. Lint, type check and build are still clean.
 
 ### 0.2 What preparing this plan already turned up
 
@@ -60,6 +60,7 @@ After Part A was built (same day): `npm test` runs 240 tests in 24 files in abou
 | 29 | Tax | **Fixed (00032).** Every outlet counted invoices from its own counter with the same `INV/YY/` prefix, so outlets sharing one GSTIN issued the same invoice number twice, breaking Rule 46(b). Invoices and credit notes now have one series per GSTIN and financial year; an outlet that changes GSTIN never reuses its own numbers; existing counters carry over. Found by the production-readiness review. | `00013:147-158`, `00029:92` | `CT-INV-02b`, `05`, `06` |
 | 30 | Admin | **Fixed (00032).** "Seed demo orders" wrote five real invoices into a live outlet's invoice series. Demo orders now get tokens but no invoices, and seeding is refused once an outlet has a real sale. Found by the production-readiness review. | `00024:458, 515` | `CT-ADM-06`, `06b` |
 | 31 | Tax | **Fixed (00033).** Tax invoices lacked Rule 46 fields: the GSTIN was hidden when "Show GSTIN on receipt" was off, there was no place of supply, no CGST/SGST rates, no taxable value, the service line was always "Counter Pickup · SAC 996331", and a GST-registered buyer could not be billed (no GSTIN, name or address on the invoice; every invoice row was `B2C_SMALL`). Now a tax invoice always prints the GSTIN and legal name, place of supply ("Karnataka (29)"), "Reverse Charge: No", the real service mode and the items' SAC/HSN codes, taxable value, "CGST @ 2.5%" / "SGST @ 2.5%", and an "Authorised Signatory" line. The register has a "Business invoice (GSTIN)" button; `pos_checkout` checks the GSTIN's format and check character, needs a name and address, and writes `customer_gstin`, `customer_address` and `B2B` on the invoice. The monthly GST report gains supply type and buyer GSTIN columns. Found by the production-readiness review. **Still open:** a handwritten or digital signature (Rule 46(q)) is not produced; the printed line leaves space to sign. | `ReceiptModal.tsx`, `00032` `pos_checkout` | `CT-B2B-01`–`07`, `CT-RCPT-01`–`03`, `CT-STORE-03d`, `03e` |
+| 32 | Billing | **Fixed (00034).** The plan a business was on changed nothing: any number of outlets and staff could be added, and an ended trial or unpaid subscription never stopped the register. Now database triggers refuse an outlet beyond the plan's `max_outlets` or an active staff account beyond `max_users`, whatever path adds it (one person at two outlets counts once; archived outlets and inactive staff do not count). `pos_checkout` refuses new sales once a trial ends, or 7 days after a paid period ends, or when the subscription is suspended or cancelled; refunds, the kitchen display, reports and retries of finished sales keep working. Invitations are refused when every seat is taken. The platform admin records renewals ("Paid until", status) on the tenant page; the register and owner dashboard show a banner from 7 days before the end. Two admin paths reset a suspended subscription to active on every outlet add or edit; both now keep the status. Existing businesses get the smallest fitting plan if they have none and at least 30 days from deployment. Found by the production-readiness review. **Not built:** collecting payment (no payment provider); feature gates such as KDS on Starter are still not enforced. | `00002` `tenant_subscriptions`, `app/admin/actions.ts`, `00030` `update_platform_outlet` | `CT-PLAN-01`–`10`, `CT-BILL-01`–`04` |
 
 **Part C rows now out of date** (found while writing `MANUAL_TESTING_GUIDE.md`, which already uses the current behaviour): `MT-PAY-22` and `MT-SET-06` hit finding 26; `MT-KDS-07`: since finding 17 was fixed, ticking an item on an Incoming ticket moves it to "In preparation"; `MT-KDS-25`: the button is "Return to Ready"; `MT-KDS-24`: "Print ticket (KOT)"; `MT-REF-07`: the reference field is required, so the browser blocks an empty one first; section 1.3: "Add Staff" cannot assign an existing cashier to a second outlet (`lib/operations/provisionStaff.ts:64`), use an `outlet_memberships` row; the kitchen target is 12 minutes in `/settings` but the admin outlet editor fills in and saves 7 (`features/admin/AdminPortalPage.tsx:457`); `MT-PRN-05`: auto-print is already on by default.
 
@@ -288,7 +289,7 @@ Tests of functions and database functions in isolation. They run with `npm test`
 | CT-UTIL-02 | P3 | Rupee formatting | 100000 shows as 1,00,000; negatives and zero correct |
 | CT-STAFF-01 | P1 | Bad email, 5-character password, 3-digit PIN, 121-character name | Each rejected before any account is created |
 | CT-STAFF-02 | P1 | Role `owner` requested | Rejected |
-| CT-STAFF-03 | P1 | Membership, PIN or audit insert fails after the profile is created | Decide: roll back or report failure. **Known:** today it reports success |
+| CT-STAFF-03 | P1 | Membership, PIN or audit insert fails after the profile is created | **Fixed:** the profile and Auth user are removed and failure is reported; a plan-limit refusal shows its own message (`CT-STAFF-03b`) |
 | CT-STAFF-04 | P2 | PIN hash | bcrypt, cost 10 |
 | CT-CSV-01 | P1 | Cells starting with `=`, `+`, `@`, tab or carriage return | Prefixed with `'` |
 | CT-CSV-02 | P1 | `-5` and `-SUM(A1)` | The number is left alone; the formula is prefixed |
@@ -499,7 +500,8 @@ Every case in A.3 to A.5 is now an automated test. The original five suites stil
 | `tests/unit/collections.test.ts` | CT-COL, CT-GSTR | 13 | 13 | — |
 | `tests/unit/taxInvoice.test.ts` | CT-RCPT | 3 | 3 | — |
 | `tests/unit/utils.test.ts` | CT-UTIL | 2 | 2 | — |
-| `tests/unit/provisionStaff.test.ts` | CT-STAFF | 4 | 3 | 1 known |
+| `tests/unit/provisionStaff.test.ts` | CT-STAFF | 5 | 5 | — |
+| `tests/unit/billingNotice.test.ts` | CT-BILL | 4 | 4 | — |
 | `tests/unit/csvExport.test.ts` | CT-CSV | 4 | 4 | — |
 | `tests/unit/orderService.test.ts` | CT-PEND | 11 | 11 | — |
 | `tests/unit/store.test.ts` | CT-STORE | 22 | 22 | — |
@@ -511,16 +513,17 @@ Every case in A.3 to A.5 is now an automated test. The original five suites stil
 | `tests/db/posTicket.test.ts` | CT-TKT | 15 | 15 | — |
 | `tests/db/invoiceCounter.test.ts` | CT-INV | 7 | 7 | — |
 | `tests/db/businessInvoice.test.ts` | CT-B2B | 7 | 7 | — |
+| `tests/db/planLimits.test.ts` | CT-PLAN | 10 | 10 | — |
 | `tests/db/workspaceAndSession.test.ts` | CT-WSP, CT-SES | 20 | 20 | — |
 | `tests/db/preferencesAndCatalog.test.ts` | CT-PREF, CT-CAT | 18 | 17 | 1 new |
 | `tests/db/pickupAndStaff.test.ts` | CT-PICK, CT-STF | 16 | 16 | — |
 | `tests/db/platformAdmin.test.ts` | CT-ADM | 15 | 11 | 4 new |
 | `tests/db/rowLevelSecurity.test.ts` | CT-RLS | 15 | 14 | 1 known |
-| **Total** | | **261** | **250** | **11** |
+| **Total** | | **276** | **266** | **10** |
 
-`npm test` adds the 5 original suites as one passing test each: 266 tests, 255 pass, 11 todo.
+`npm test` adds the 5 original suites as one passing test each: 281 tests, 271 pass, 10 todo.
 
-Findings 3, 4 and the silently dropped GSTIN are now confirmed by `CT-ACT-09`, `10` and `11`; the staff rollback gap by `CT-STAFF-03`. The new findings are 16 to 26 in section 0.2.
+Findings 3, 4 and the silently dropped GSTIN are now confirmed by `CT-ACT-09`, `10` and `11`; the staff rollback gap by `CT-STAFF-03` (fixed with finding 32). The new findings are 16 to 26 in section 0.2.
 
 **Source changes.** The CSV cell-escaping helper moved unchanged from `features/reports/ReportsPage.tsx` to `lib/reports/csv.ts` so it can be tested. Finding 1 was then fixed in `lib/tax/checkoutTotals.ts` and migration `00029`, findings 18, 19, 27, SEC-18 and the PIN part of 21 in migration `00030`, finding 16 in `store/index.ts`, finding 17 in migration `00031`, findings 5, 20, 26, 29 and 30 in migration `00032`, and finding 31 in migration `00033` with `lib/tax/gstin.ts`, `lib/tax/taxInvoice.ts` and `features/pos/BusinessInvoiceDialog.tsx` (see section 0.2).
 
@@ -1157,6 +1160,11 @@ Signed in as admin on `/admin`. Use the test database only.
 | MT-ADM-33 | P2 | "Recent activity" after an onboarding and an archive. | **Known:** onboarding, configuration and archive entries do not show. | |
 | MT-ADM-34 | P2 | An owner who owns two tenants. | **Known:** shown as one row; actions reach only the first tenant. | |
 | MT-ADM-35 | P2 | Diagnostics tab. | Counts match the database; the five "Open …" buttons work. | |
+| MT-ADM-36 | P1 | Tenant page → "Subscription and billing". | Plan, state ("Active", "Free trial", …), "Paid until <date>", "Outlets x of y · Staff accounts x of y". | |
+| MT-ADM-37 | P1 | Assign a plan with fewer outlets than the tenant has; then, on a full plan, add an outlet. | Both refused: "The plan limit stops this: upgrade the plan, archive an outlet or disable staff first." | |
+| MT-ADM-38 | P1 | Set billing status "Suspended"; as that tenant's cashier, sell; open Today's Orders and Reports. | Red banner "Your subscription is suspended"; checkout refused with "Billing is paused because this business's subscription has ended. Ask the owner to renew it."; orders and reports still open. Set "Active" with "Paid until" a month ahead: banner gone, sales work. | |
+| MT-ADM-39 | P2 | Set "Active" with "Paid until" 3 days ago. | Amber banner "Payment overdue: billing stops after <paid-until + 7 days>"; sales still work. | |
+| MT-ADM-40 | P2 | With every staff seat taken, invite one more person; and add staff directly from the manager console. | Both refused with "The <plan> plan allows N staff accounts. Disable a staff account or upgrade the plan."; no half-made account is left. | |
 
 ## C.20 Outlet and tenant isolation — `MT-ISO`
 

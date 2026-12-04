@@ -116,7 +116,17 @@ export async function provisionOutletStaff(
     return { success: false, error: GENERIC_STAFF_CREATE_ERROR };
   }
 
-  await admin.from('tenant_memberships').upsert(
+  // Every write after the profile must succeed, or the half-made account is removed: deleting the
+  // profile also removes its memberships and PIN (ON DELETE CASCADE). The plan's staff limit
+  // (migration 00034) refuses the outlet membership; its message is shown as is.
+  const rollback = async (error: { message?: string } | null) => {
+    await admin.from('profiles').delete().eq('id', profile.id);
+    await cleanupAuthUser();
+    const message = error?.message ?? '';
+    return { success: false, error: message.includes('plan allows') ? message : GENERIC_STAFF_CREATE_ERROR };
+  };
+
+  const tenantMembership = await admin.from('tenant_memberships').upsert(
     {
       tenant_id: access.tenantId,
       profile_id: profile.id,
@@ -124,8 +134,9 @@ export async function provisionOutletStaff(
     },
     { onConflict: 'tenant_id,profile_id' }
   );
+  if (tenantMembership.error) return rollback(tenantMembership.error);
 
-  await admin.from('outlet_memberships').upsert(
+  const outletMembership = await admin.from('outlet_memberships').upsert(
     {
       outlet_id: access.outletId,
       profile_id: profile.id,
@@ -135,9 +146,10 @@ export async function provisionOutletStaff(
     },
     { onConflict: 'outlet_id,profile_id' }
   );
+  if (outletMembership.error) return rollback(outletMembership.error);
 
   const pinHash = await bcrypt.hash(d.pin, 10);
-  await admin.from('staff_pins').upsert(
+  const pin = await admin.from('staff_pins').upsert(
     {
       profile_id: profile.id,
       outlet_id: access.outletId,
@@ -145,8 +157,9 @@ export async function provisionOutletStaff(
     },
     { onConflict: 'profile_id,outlet_id' }
   );
+  if (pin.error) return rollback(pin.error);
 
-  await admin.from('audit_logs').insert({
+  const audit = await admin.from('audit_logs').insert({
     tenant_id: access.tenantId,
     outlet_id: access.outletId,
     action: 'staff.created',
@@ -155,6 +168,7 @@ export async function provisionOutletStaff(
     new_values: { email: normalizedEmail, role: d.role, name: d.name },
     metadata: { actor_role: access.role },
   });
+  if (audit.error) return rollback(audit.error);
 
   return { success: true };
 }

@@ -8,6 +8,7 @@ import { useAppStore } from '../../store';
 import { Product, PaymentMode } from '../../types';
 import { Header } from '../../components/Header';
 import { OfflineBanner } from '../../components/OfflineBanner';
+import { BillingNotice } from '../../components/BillingNotice';
 import { ProductCustomizationModal } from './ProductCustomizationModal';
 import { calculateCheckoutTotals } from '@/lib/tax/checkoutTotals';
 import { OrderSuccessfulModal } from '../payment/OrderSuccessfulModal';
@@ -272,6 +273,7 @@ export const POSPage: React.FC = () => {
       </Header>
 
       <OfflineBanner />
+      <BillingNotice />
 
       {/* Main Split Layout: Cool Slate Canvas (Left) + Pure White Order Cart (Right) */}
       {pending && !checkingOut && <section className="screen-state" role="alert">

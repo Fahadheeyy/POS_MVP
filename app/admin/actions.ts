@@ -368,6 +368,23 @@ export async function addOutletToTenantAction(
     admin.from('roles').select('id').eq('code', 'owner').is('tenant_id', null).single(),
   ]);
 
+  // Apply the plan chosen in the form before adding the outlet, so the outlet counts against it
+  // (plan limits, migration 00034). An existing subscription keeps its billing status and paid
+  // period: adding an outlet must not reactivate a suspended or lapsed business.
+  const targetPlanCode = d.planTier === 'trial' ? 'starter' : d.planTier;
+  const planId = plans?.find((p) => p.code === targetPlanCode)?.id;
+  if (planId) {
+    const { data: current } = await admin.from('tenant_subscriptions').select('tenant_id').eq('tenant_id', d.tenantId).maybeSingle();
+    const { error: planErr } = current
+      ? await admin.from('tenant_subscriptions').update({ plan_id: planId, updated_at: new Date().toISOString() }).eq('tenant_id', d.tenantId)
+      : await admin.from('tenant_subscriptions').insert({
+        tenant_id: d.tenantId,
+        plan_id: planId,
+        status: d.planTier === 'trial' ? 'trialing' : 'active',
+      });
+    if (planErr) return { success: false, error: 'Could not update the subscription plan.' };
+  }
+
   const { data: outlet, error: outletErr } = await admin.from('outlets').insert({
     tenant_id: d.tenantId,
     name: d.name,
@@ -412,16 +429,6 @@ export async function addOutletToTenantAction(
     outlet_id: outlet.id,
     settings: buildPreferencesPayload(d),
   });
-
-  const targetPlanCode = d.planTier === 'trial' ? 'starter' : d.planTier;
-  const planId = plans?.find((p) => p.code === targetPlanCode)?.id;
-  if (planId) {
-    await admin.from('tenant_subscriptions').upsert({
-      tenant_id: d.tenantId,
-      plan_id: planId,
-      status: d.planTier === 'trial' ? 'trialing' : 'active',
-    }, { onConflict: 'tenant_id' });
-  }
 
   const tablesCount = d.features.tableManagement ? d.tableCount : 0;
   if (tablesCount > 0) {

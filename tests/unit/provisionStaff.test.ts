@@ -26,6 +26,10 @@ function makeQueryMock(handlers: Record<string, Handler>) {
         const res = handlers[table]?.('upsert', payload) ?? { data: { id: `${table}-1` }, error: null };
         return Promise.resolve(res);
       },
+      delete() {
+        handlers[table]?.('delete');
+        return builder;
+      },
       single() {
         return Promise.resolve(handlers[table]?.('single') ?? { data: { id: `${table}-role-id` }, error: null });
       },
@@ -40,11 +44,11 @@ interface Recorder {
   writes: Array<{ table: string; op: string; payload: any }>;
 }
 
-function fakeAdmin(failTable?: string): { admin: StaffAdminClient; rec: Recorder } {
+function fakeAdmin(failTable?: string, failMessage?: string): { admin: StaffAdminClient; rec: Recorder } {
   const rec: Recorder = { createUserCalls: 0, deletedUsers: [], writes: [] };
   const record = (table: string): Handler => (op, payload) => {
     if (op !== 'single') rec.writes.push({ table, op, payload });
-    if (table === failTable) return { data: null, error: { message: `${table} write failed` } };
+    if (table === failTable && op !== 'delete') return { data: null, error: { message: failMessage ?? `${table} write failed` } };
     if (table === 'profiles') return { data: { id: 'profile-1' }, error: null };
     if (table === 'roles') return { data: { id: 'role-cashier' }, error: null };
     return { data: null, error: null };
@@ -116,17 +120,23 @@ test('CT-STAFF-02 role owner is rejected', async () => {
   }
 });
 
-test(
-  'CT-STAFF-03 membership, PIN or audit write failing after the profile is created is not reported as success',
-  { todo: 'Known: today it reports success' },
-  async () => {
-    for (const table of ['tenant_memberships', 'outlet_memberships', 'staff_pins', 'audit_logs']) {
-      const { admin } = fakeAdmin(table);
-      const result = await provisionOutletStaff(valid, OWNER, admin);
-      assert.equal(result.success, false, `${table} failure must not report success`);
-    }
+test('CT-STAFF-03 membership, PIN or audit write failing after the profile is created is rolled back', async () => {
+  for (const table of ['tenant_memberships', 'outlet_memberships', 'staff_pins', 'audit_logs']) {
+    const { admin, rec } = fakeAdmin(table);
+    const result = await provisionOutletStaff(valid, OWNER, admin);
+    assert.equal(result.success, false, `${table} failure must not report success`);
+    assert.ok(rec.writes.some((w) => w.table === 'profiles' && w.op === 'delete'), `${table}: profile removed`);
+    assert.deepEqual(rec.deletedUsers, ['auth-1'], `${table}: auth user removed`);
   }
-);
+});
+
+test('CT-STAFF-03b the plan staff limit message reaches the owner', async () => {
+  const { admin } = fakeAdmin('outlet_memberships', 'The Starter QSR plan allows 4 staff accounts. Disable a staff account or upgrade the plan.');
+  const result = await provisionOutletStaff(valid, OWNER, admin);
+  assert.deepEqual(result, {
+    success: false, error: 'The Starter QSR plan allows 4 staff accounts. Disable a staff account or upgrade the plan.',
+  });
+});
 
 test('CT-STAFF-04 PIN is stored as a bcrypt hash with cost 10', async () => {
   const { admin, rec } = fakeAdmin();
