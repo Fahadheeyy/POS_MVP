@@ -215,6 +215,43 @@ describe('CT-STORE checkout (connected)', () => {
     await flush();
   });
 
+  test('CT-STORE-03d a business customer is sent, saved readably, and cleared after the sale', async () => {
+    useAppStore.setState({ settings: { ...store().settings, isGstEnabled: true } });
+    store().addToCart(product('prod-1', 100), 1);
+    store().setBusinessCustomer({ name: ' Acme Traders ', gstin: '27AAPFU0939F1ZV', address: ' 4 MG Road, Pune ' });
+    fake.checkout = async () => order();
+
+    await store().checkout('card');
+
+    const { request, savedAtCall } = fake.checkoutCalls[0];
+    assert.equal(request.customerName, 'Acme Traders');
+    assert.equal(request.customerGstin, '27AAPFU0939F1ZV');
+    assert.equal(request.customerAddress, '4 MG Road, Pune');
+    // The saved record must pass the saved-checkout schema, or a retry would be blocked.
+    storage.setItem(KEY, savedAtCall!);
+    assert.equal(real.readPendingCheckout(storage, KEY)?.customerGstin, '27AAPFU0939F1ZV');
+    storage.removeItem(KEY);
+    await flush();
+    assert.equal(store().businessCustomer, null, 'the next sale starts as a walk-in');
+    assert.equal(store().customerName, 'Guest');
+  });
+
+  test('CT-STORE-03e a walk-in sale sends no GSTIN; GST-off outlets refuse a business customer', async () => {
+    store().addToCart(product('prod-1', 100), 1);
+    fake.checkout = async () => order();
+    await store().checkout('card');
+    assert.equal('customerGstin' in fake.checkoutCalls[0].request, false);
+    await flush();
+
+    store().addToCart(product('prod-1', 100), 1);
+    store().setBusinessCustomer({ name: 'Acme Traders', gstin: '27AAPFU0939F1ZV', address: 'Pune' });
+    useAppStore.setState({ settings: { ...store().settings, isGstEnabled: false } });
+    assert.throws(() => store().checkout('card'), /does not issue GST invoices/);
+    assert.equal(fake.checkoutCalls.length, 1, 'nothing sent');
+    store().setBusinessCustomer(null);
+    assert.equal(store().customerName, 'Guest');
+  });
+
   test('CT-STORE-04 RPC throws a network error: record kept, cart kept', async () => {
     store().addToCart(product('prod-1', 100), 1);
     const cart = store().cartItems;

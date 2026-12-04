@@ -10,6 +10,10 @@ export function monthlyTaxReport(orders: Order[], month: string) {
       stateCode: order.posStateCode ?? gstin.slice(0, 2),
       gstRate: order.gstRate ?? order.receiptSettings.gstRate,
       invoiceNumber: order.invoiceNumber,
+      // GSTR-1 lists business (B2B) invoices one by one, with the buyer's GSTIN.
+      supplyType: order.customerGstin ? 'B2B' : 'B2C',
+      recipientGstin: order.customerGstin ?? '',
+      recipientName: order.customerGstin ? order.customerName : '',
     };
     const invoices = businessDate(order.createdAt).startsWith(month + '-') ? [{
       ...common,

@@ -266,8 +266,11 @@ test('CT-GSTR-05 (pins current behaviour) rounding adjustment has no column', ()
     'gstRate',
     'gstin',
     'invoiceNumber',
+    'recipientGstin',
+    'recipientName',
     'sgst',
     'stateCode',
+    'supplyType',
     'taxableValue',
     'total',
   ]);

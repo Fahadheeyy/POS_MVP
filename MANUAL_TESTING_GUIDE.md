@@ -14,7 +14,7 @@
 
 | Fixed (checks should now pass) | Still open (expect the known behaviour) |
 |---|---|
-| 1 (checkout totals, migration `00029`), 5, 20, 26, 29 and 30 (invoice and token numbering, `00032`), 28 ("Token Token" on the success panel), 16 (100+ line cart no longer blocks the register), 17 (kitchen ticks kept on "new" tickets, migration `00031`), 18 and 19 (TRUNCATE and anonymous helper access, `00030`), 27 (owner PIN no longer sent to staff, `00030`), 21 PIN part (`00030`) | 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 21 (audit reasons), 22, 23, 24, 25 |
+| 1 (checkout totals, migration `00029`), 5, 20, 26, 29 and 30 (invoice and token numbering, `00032`), 28 ("Token Token" on the success panel), 16 (100+ line cart no longer blocks the register), 17 (kitchen ticks kept on "new" tickets, migration `00031`), 18 and 19 (TRUNCATE and anonymous helper access, `00030`), 27 (owner PIN no longer sent to staff, `00030`), 21 PIN part (`00030`), 31 (tax invoice fields and business GSTIN billing, `00033`) | 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 21 (audit reasons), 22, 23, 24, 25 |
 
 ---
 
@@ -373,7 +373,7 @@ The wizard overwrites outlet settings, so run it as owner B, not on Daybreak.
 
 **Goal:** a cashier can sell every kind of cart with every payment mode, and the receipt is right to the paisa.
 **Who / where:** `cashier@tikkit.test` on `/pos` (tablet or desktop). Window B: owner, manager or admin as each step says. Printer on.
-**Covers:** `MT-POS-01–17, 19–26`, `MT-PAY-01–15, 17–24`, `MT-PRN-01–09, 11–14`, `MT-SET-05, 06`, `MT-MENU-05`, `MT-ADM-19`.
+**Covers:** `MT-POS-01–17, 19–26`, `MT-PAY-01–15, 17–24`, `MT-PRN-01–09, 11–16`, `MT-SET-05, 06`, `MT-MENU-05`, `MT-ADM-19`.
 
 Write every sale on your tally sheet (token, items, mode, total). Sessions 8, 9 and 13 check against it.
 
@@ -427,14 +427,16 @@ Write every sale on your tally sheet (token, items, mode, total). Sessions 8, 9 
 | # | Do | Expect | IDs |
 |---|---|---|---|
 | 5.36 | Complete a GST sale. Note the pill on the success panel. | Auto-print is on by default: the print dialog opens by itself about half a second after the success panel, and the pill reads "Automatic printing enabled". | MT-PRN-05 |
-| 5.37 | Click "Reprint Bill" and print. Read the paper. | Only the receipt, 80 mm wide. Store name, address, GSTIN and FSSAI (when "Print GSTIN & FSSAI license on receipt" is on), "TAX INVOICE", "Order Token", "Invoice No (Rule 46)" as `INV/26/…`, "Counter Staff", items with "+ <add-on>", Subtotal, CGST, SGST, Rounding, Total, Payment Method, footer. Arithmetic matches table 0.6 to the paisa. | MT-PRN-01, 02, 03 |
+| 5.37 | Click "Reprint Bill" and print. Read the paper. | Only the receipt, 80 mm wide. Store name, the legal name from the GST registration when it differs, address, GSTIN and FSSAI (a tax invoice always prints the GSTIN, even with "Print GSTIN & FSSAI license on receipt" off), "TAX INVOICE", "Order Token", "Invoice No (Rule 46)" as `INV/26/…`, "Service Mode / SAC", "Place of Supply" as "<state> (<code>)", "Reverse Charge: No", "Counter Staff", items with "+ <add-on>", Subtotal, Taxable Value, "CGST @ 2.5%", "SGST @ 2.5%", Rounding, Total, Payment Method, "For <legal name> / Authorised Signatory", footer. Arithmetic matches table 0.6 to the paisa. | MT-PRN-01, 02, 03 |
 | 5.38 | Print a 25-line order. | Every line prints. **Check:** the item list may be clipped to a short scroll area. | MT-PRN-09 |
 | 5.39 | With Guest Wi-Fi on (2.24), sell and print. As cashier, open DevTools → Network and find the workspace response; search for the Wi-Fi password. Turn the option off and sell again. | "Guest WiFi:" is printed. The password is in the cashier's response only while printing is on. With it off, new receipts have no Wi-Fi line. | MT-PRN-07, MT-SET-13 |
 | 5.40 | Admin: turn "Auto-Print Thermal Receipt" off. Make a sale. | No print dialog. The pill reads "Use Reprint Bill to print a receipt". Turn it back on. | MT-PRN-06 |
 | 5.41 | Owner: change the receipt footer. Reprint an order made before the change from Today's Orders. Print a new sale. | The old receipt keeps its original footer. The new one shows the new footer and header (2.22). | MT-PRN-08, MT-SET-11 |
 | 5.42 | Cancel the print dialog. Open `/orders`, find the sale and reprint. | The sale is unaffected and reprints. | MT-PRN-11 |
 | 5.43 | Run the printer out of paper mid-print. Reprint later. | Same token and invoice number; no new sale. | MT-PRN-12 |
-| 5.44 | Read the service line. | **Known:** always "Counter Pickup · SAC 996331". | MT-PRN-14 |
+| 5.44 | Sell dine-in at table T4, then a takeaway. Read the service line on each receipt. | "Dine-in · Table T4 · SAC 996331", then "Takeaway · SAC 996331". (fixed: finding 31) | MT-PRN-14 |
+| 5.44a | Add QA Tea. Under the cart total click "Business invoice (GSTIN)". Enter GSTIN `27AAPFU0939F1ZV`, name "QA Traders Pvt Ltd", address "4 MG Road, Pune". Click "Bill to this business", then check out and print. | The cart shows "Bill to QA Traders Pvt Ltd 27AAPFU0939F1ZV". The receipt has a "Billed To" block with the name, address and GSTIN; place of supply is still the outlet's state, with CGST and SGST. The next cart shows "Walk-in customer". | MT-PRN-15 |
+| 5.44b | Open the dialog again and enter `27AAPFU0939F1ZW` (last character changed); then a correct GSTIN with the address empty. Then click "Remove". | Each is refused with a message under the fields and nothing is billed. "Remove" returns the cart to "Walk-in customer". With GST off for the outlet (5.28) the button is not shown. | MT-PRN-16 |
 | 5.45 | Click "Today's Sales: ₹X". | Panel "Today's Revenue" with "UPI / QR Payment", "Cash in Drawer", "Card Terminal". The total equals your tally of today's paid orders minus refunds; UPI + cash + card = total. | MT-POS-25 |
 | 5.46 | In that panel press Esc. Then click "Print Daily Summary". | **Known:** Esc does nothing although the button says "Close (Esc)". The slip is headed "DAILY CASHIER REVENUE SUMMARY" with the same figures. | MT-POS-26, MT-PRN-13 |
 | 5.47 | Make one more QA Tea cash sale and, in Studio, set its `created_at` back one day. This is "yesterday's order" for Sessions 8 and 9. | — | (setup) |
@@ -622,6 +624,7 @@ The report select lists "1. Sales Summary" to "10. GST monthly working papers". 
 | 9.38 | Make a sale at 23:58 IST and another at 00:02 IST (or set `created_at` in Studio). | They fall on different days in every report. | MT-REP-18 |
 | 9.39 | Optional, needs a database clock change: sales at 31 March 23:59 IST and 1 April 00:01 IST. | Invoice numbers `INV/25/…` then `INV/26/000001`; the counter restarts. Mark Blocked if you cannot set the clock. | MT-REP-19 |
 | 9.40 | Find an order from the GST-off test (5.28). | Absent from the GST report and working papers; present in Sales Summary. | MT-REP-20 |
+| 9.40b | Find the business sale from 5.44a in the GST working papers (table and CSV). | Supply "B2B" with buyer GSTIN `27AAPFU0939F1ZV` and the buyer's name; the other sales show "B2C" with no buyer GSTIN. | MT-PRN-17 |
 | 9.41 | Hand your accountant one month's CSV and JSON. | They can reconcile it to the receipts without asking what a column means. It is a working paper, not the GST portal's upload format. | MT-REP-21 |
 | 9.42 | As cashier, open `/owner/reports`. | "Access restricted". | MT-REP-22 |
 | 9.43 | With 5,000 orders in history (use "Seed Demo" repeatedly on QA Branch, or a SQL script), open Reports. | It loads. Note the time. | MT-REP-23 |
@@ -838,7 +841,7 @@ Copy this for each run. Tick the individual rows in `TESTING.md` Part C as you g
 | 12 Resilience and layouts | | | |
 | 13 Full service and sign-off | | | |
 
-**Fixed-finding re-checks:** finding 1 (5.34) ☐ · 16 (5.35) ☐ · 17 (6.5) ☐ · 18 (11.15) ☐ · 19 (11.14) ☐ · 27 and 21-PIN (11.26) ☐
+**Fixed-finding re-checks:** finding 1 (5.34) ☐ · 16 (5.35) ☐ · 17 (6.5) ☐ · 18 (11.15) ☐ · 19 (11.14) ☐ · 27 and 21-PIN (11.26) ☐ · 31 (5.37, 5.44, 5.44a, 5.44b, 9.40b) ☐
 
 ## How to report a bug
 

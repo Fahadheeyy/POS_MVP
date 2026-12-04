@@ -31,7 +31,7 @@ This plan has three parts, in the order you should work through them:
 | Types | `npx tsc --noEmit --incremental false` | Clean |
 | Build | `npm run build` | Succeeded, 21 routes |
 
-After Part A was built (same day): `npm test` runs 240 tests in 24 files in about 25 seconds. 219 pass, 0 fail, and 21 are reported as `todo` (known or new problems, listed in A.6). After finding 1 was fixed: 247 tests, 229 pass, 0 fail, 18 todo. After security batch 2 (findings 18, 19, 21 PIN part, 27 and SEC-18, migration `00030`): 250 tests, 236 pass, 0 fail, 14 todo. After the register fixes (findings 16, 17, migration `00031`): 251 tests, 239 pass, 0 fail, 12 todo. After the GST numbering fixes (findings 5, 20, 26, 29, 30, migration `00032`): 254 tests, 243 pass, 0 fail, 11 todo. Lint, type check and build are still clean.
+After Part A was built (same day): `npm test` runs 240 tests in 24 files in about 25 seconds. 219 pass, 0 fail, and 21 are reported as `todo` (known or new problems, listed in A.6). After finding 1 was fixed: 247 tests, 229 pass, 0 fail, 18 todo. After security batch 2 (findings 18, 19, 21 PIN part, 27 and SEC-18, migration `00030`): 250 tests, 236 pass, 0 fail, 14 todo. After the register fixes (findings 16, 17, migration `00031`): 251 tests, 239 pass, 0 fail, 12 todo. After the GST numbering fixes (findings 5, 20, 26, 29, 30, migration `00032`): 254 tests, 243 pass, 0 fail, 11 todo. After the receipt fixes (finding 31, migration `00033`): 266 tests, 255 pass, 0 fail, 11 todo. Lint, type check and build are still clean.
 
 ### 0.2 What preparing this plan already turned up
 
@@ -59,6 +59,7 @@ After Part A was built (same day): `npm test` runs 240 tests in 24 files in abou
 | 28 | Checkout | **Fixed.** The success panel read "Token Token #N created": connected orders are already numbered "Token #N" (`00029:93`) and the panel added "Token " again. Found while writing `MANUAL_TESTING_GUIDE.md`. | `features/payment/OrderSuccessfulModal.tsx:140` | `MT-PAY-02` |
 | 29 | Tax | **Fixed (00032).** Every outlet counted invoices from its own counter with the same `INV/YY/` prefix, so outlets sharing one GSTIN issued the same invoice number twice, breaking Rule 46(b). Invoices and credit notes now have one series per GSTIN and financial year; an outlet that changes GSTIN never reuses its own numbers; existing counters carry over. Found by the production-readiness review. | `00013:147-158`, `00029:92` | `CT-INV-02b`, `05`, `06` |
 | 30 | Admin | **Fixed (00032).** "Seed demo orders" wrote five real invoices into a live outlet's invoice series. Demo orders now get tokens but no invoices, and seeding is refused once an outlet has a real sale. Found by the production-readiness review. | `00024:458, 515` | `CT-ADM-06`, `06b` |
+| 31 | Tax | **Fixed (00033).** Tax invoices lacked Rule 46 fields: the GSTIN was hidden when "Show GSTIN on receipt" was off, there was no place of supply, no CGST/SGST rates, no taxable value, the service line was always "Counter Pickup · SAC 996331", and a GST-registered buyer could not be billed (no GSTIN, name or address on the invoice; every invoice row was `B2C_SMALL`). Now a tax invoice always prints the GSTIN and legal name, place of supply ("Karnataka (29)"), "Reverse Charge: No", the real service mode and the items' SAC/HSN codes, taxable value, "CGST @ 2.5%" / "SGST @ 2.5%", and an "Authorised Signatory" line. The register has a "Business invoice (GSTIN)" button; `pos_checkout` checks the GSTIN's format and check character, needs a name and address, and writes `customer_gstin`, `customer_address` and `B2B` on the invoice. The monthly GST report gains supply type and buyer GSTIN columns. Found by the production-readiness review. **Still open:** a handwritten or digital signature (Rule 46(q)) is not produced; the printed line leaves space to sign. | `ReceiptModal.tsx`, `00032` `pos_checkout` | `CT-B2B-01`–`07`, `CT-RCPT-01`–`03`, `CT-STORE-03d`, `03e` |
 
 **Part C rows now out of date** (found while writing `MANUAL_TESTING_GUIDE.md`, which already uses the current behaviour): `MT-PAY-22` and `MT-SET-06` hit finding 26; `MT-KDS-07`: since finding 17 was fixed, ticking an item on an Incoming ticket moves it to "In preparation"; `MT-KDS-25`: the button is "Return to Ready"; `MT-KDS-24`: "Print ticket (KOT)"; `MT-REF-07`: the reference field is required, so the browser blocks an empty one first; section 1.3: "Add Staff" cannot assign an existing cashier to a second outlet (`lib/operations/provisionStaff.ts:64`), use an `outlet_memberships` row; the kitchen target is 12 minutes in `/settings` but the admin outlet editor fills in and saves 7 (`features/admin/AdminPortalPage.tsx:457`); `MT-PRN-05`: auto-print is already on by default.
 
@@ -496,11 +497,12 @@ Every case in A.3 to A.5 is now an automated test. The original five suites stil
 | `tests/unit/gstEngine.test.ts` | CT-TAX | 14 | 13 | 1 new |
 | `tests/unit/checkoutTotals.test.ts` | CT-TOT | 6 | 6 | — |
 | `tests/unit/collections.test.ts` | CT-COL, CT-GSTR | 13 | 13 | — |
+| `tests/unit/taxInvoice.test.ts` | CT-RCPT | 3 | 3 | — |
 | `tests/unit/utils.test.ts` | CT-UTIL | 2 | 2 | — |
 | `tests/unit/provisionStaff.test.ts` | CT-STAFF | 4 | 3 | 1 known |
 | `tests/unit/csvExport.test.ts` | CT-CSV | 4 | 4 | — |
 | `tests/unit/orderService.test.ts` | CT-PEND | 11 | 11 | — |
-| `tests/unit/store.test.ts` | CT-STORE | 20 | 20 | — |
+| `tests/unit/store.test.ts` | CT-STORE | 22 | 22 | — |
 | `tests/unit/proxySession.test.ts` | CT-MW | 6 | 6 | — |
 | `tests/unit/serverActions.test.ts` | CT-ACC, CT-ACT, CT-CB | 21 | 18 | 3 known |
 | `tests/db/checkoutParity.test.ts` | CT-PAR | 11 | 11 | — |
@@ -508,18 +510,19 @@ Every case in A.3 to A.5 is now an automated test. The original five suites stil
 | `tests/db/posRefund.test.ts` | CT-REF | 11 | 11 | — |
 | `tests/db/posTicket.test.ts` | CT-TKT | 15 | 15 | — |
 | `tests/db/invoiceCounter.test.ts` | CT-INV | 7 | 7 | — |
+| `tests/db/businessInvoice.test.ts` | CT-B2B | 7 | 7 | — |
 | `tests/db/workspaceAndSession.test.ts` | CT-WSP, CT-SES | 20 | 20 | — |
 | `tests/db/preferencesAndCatalog.test.ts` | CT-PREF, CT-CAT | 18 | 17 | 1 new |
 | `tests/db/pickupAndStaff.test.ts` | CT-PICK, CT-STF | 16 | 16 | — |
 | `tests/db/platformAdmin.test.ts` | CT-ADM | 15 | 11 | 4 new |
 | `tests/db/rowLevelSecurity.test.ts` | CT-RLS | 15 | 14 | 1 known |
-| **Total** | | **249** | **238** | **11** |
+| **Total** | | **261** | **250** | **11** |
 
-`npm test` adds the 5 original suites as one passing test each: 254 tests, 243 pass, 11 todo.
+`npm test` adds the 5 original suites as one passing test each: 266 tests, 255 pass, 11 todo.
 
 Findings 3, 4 and the silently dropped GSTIN are now confirmed by `CT-ACT-09`, `10` and `11`; the staff rollback gap by `CT-STAFF-03`. The new findings are 16 to 26 in section 0.2.
 
-**Source changes.** The CSV cell-escaping helper moved unchanged from `features/reports/ReportsPage.tsx` to `lib/reports/csv.ts` so it can be tested. Finding 1 was then fixed in `lib/tax/checkoutTotals.ts` and migration `00029`, findings 18, 19, 27, SEC-18 and the PIN part of 21 in migration `00030`, finding 16 in `store/index.ts`, finding 17 in migration `00031`, and findings 5, 20, 26, 29 and 30 in migration `00032` (see section 0.2).
+**Source changes.** The CSV cell-escaping helper moved unchanged from `features/reports/ReportsPage.tsx` to `lib/reports/csv.ts` so it can be tested. Finding 1 was then fixed in `lib/tax/checkoutTotals.ts` and migration `00029`, findings 18, 19, 27, SEC-18 and the PIN part of 21 in migration `00030`, finding 16 in `store/index.ts`, finding 17 in migration `00031`, findings 5, 20, 26, 29 and 30 in migration `00032`, and finding 31 in migration `00033` with `lib/tax/gstin.ts`, `lib/tax/taxInvoice.ts` and `features/pos/BusinessInvoiceDialog.tsx` (see section 0.2).
 
 **Where the tables above were wrong** (the tests follow the real behaviour)
 
@@ -811,7 +814,7 @@ Signed in as cashier on `/pos`.
 | ID | P | Steps | Expected | ✓/✗ |
 |---|---|---|---|---|
 | MT-PRN-01 | P1 | Complete a GST sale; click "Reprint Bill". | Print dialog shows only the receipt, 80 mm wide. | |
-| MT-PRN-02 | P1 | Read the printed receipt. | Store name, address, GSTIN, FSSAI, "TAX INVOICE", token, "Invoice No (Rule 46)" as `INV/26/…`, cashier name, items with add-ons, Subtotal, CGST, SGST, Rounding, Total, payment method, footer. | |
+| MT-PRN-02 | P1 | Read the printed receipt. | Store name, legal name (if different), address, GSTIN (even with "Show GSTIN on receipt" off), FSSAI, "TAX INVOICE", token, "Invoice No (Rule 46)" as `INV/26/…`, service mode and SAC, "Place of Supply: Karnataka (29)", "Reverse Charge: No", cashier name, items with add-ons, Subtotal, Taxable Value, "CGST @ 2.5%", "SGST @ 2.5%", Rounding, Total, payment method, "Authorised Signatory", footer. | |
 | MT-PRN-03 | P1 | Check the arithmetic on paper against section 1.5. | Matches to the paisa. | |
 | MT-PRN-04 | P1 | Cash sale. | "Tendered / Change" line present and correct. | |
 | MT-PRN-05 | P2 | Turn on "Auto-Print Thermal Receipt" (admin), make a sale. | Print dialog opens by itself about half a second after the success modal. | |
@@ -823,7 +826,10 @@ Signed in as cashier on `/pos`.
 | MT-PRN-11 | P2 | Cancel the print dialog. | The sale is unaffected and can be reprinted from Today's Orders. | |
 | MT-PRN-12 | P2 | Printer out of paper mid-print. | Reprint later produces the same token and invoice number; no new sale. | |
 | MT-PRN-13 | P2 | POS → "Today's Sales" → "Print Daily Summary". | A slip headed "DAILY CASHIER REVENUE SUMMARY" with the same figures as the panel. | |
-| MT-PRN-14 | P3 | Read the receipt's service line. | **Known:** always "Counter Pickup · SAC 996331". | |
+| MT-PRN-14 | P3 | Sell dine-in at table T4, then takeaway; read the service line. | "Dine-in · Table T4 · SAC 996331", then "Takeaway · SAC 996331" (finding 31). | |
+| MT-PRN-15 | P1 | Add an item; click "Business invoice (GSTIN)"; enter GSTIN `27AAPFU0939F1ZV`, a business name and address; sell. | The cart shows "Bill to <name> <GSTIN>". The receipt has a "Billed To" block with name, address and GSTIN; the next sale starts as "Walk-in customer". | |
+| MT-PRN-16 | P1 | In the same dialog enter `27AAPFU0939F1ZW` (last character changed), or leave the address empty. | Refused with a message; nothing is billed. | |
+| MT-PRN-17 | P2 | Reports → GST working papers for this month. | The business sale shows Supply "B2B" with the buyer's GSTIN; other sales show "B2C". | |
 
 ## C.7 Today's orders — `MT-ORD`
 

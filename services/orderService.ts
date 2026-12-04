@@ -25,6 +25,8 @@ export interface CheckoutRequest {
   paymentMode: PaymentMode;
   paymentReference?: string;
   cashTendered?: number;
+  customerGstin?: string;
+  customerAddress?: string;
 }
 
 export class RequestRejected extends Error {}
@@ -53,6 +55,8 @@ const savedCheckoutSchema = z.object({
   paymentMode: z.enum(['cash', 'upi', 'card']),
   paymentReference: z.string().optional(),
   cashTendered: z.number().optional(),
+  customerGstin: z.string().optional(),
+  customerAddress: z.string().optional(),
 });
 
 export function readPendingCheckout(storage: Pick<Storage, 'getItem'>, key: string): CheckoutRequest | null {

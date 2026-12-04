@@ -25,6 +25,7 @@ import {
   StaffAttendance,
   KitchenAlert,
   AuditLogEvent,
+  BusinessCustomer,
 } from '@/types';
 import menuJson from '../public/assets/menu.json';
 import { formatRule46InvoiceNumber, getIndianFinancialYear } from '@/lib/tax/gstEngine';
@@ -116,6 +117,8 @@ interface StoreState {
   tableNumber: string;
   customerName: string;
   guestCount: number;
+  /** Set when the buyer is GST-registered and needs a business (B2B) tax invoice. */
+  businessCustomer: BusinessCustomer | null;
   cartDiscountPercent: number;
   lastCreatedOrder: Order | null;
 
@@ -140,6 +143,8 @@ interface StoreState {
   setOrderType: (type: OrderType) => void;
   setTableNumber: (table: string) => void;
   setCustomerInfo: (name: string, guests: number, table?: string) => void;
+  /** Bill the sale to a GST-registered business, or pass null to go back to a walk-in sale. */
+  setBusinessCustomer: (customer: (BusinessCustomer & { name: string }) | null) => void;
   setCartDiscountPercent: (percent: number) => void;
 
   // Actions - Specialized Cashier
@@ -348,6 +353,7 @@ export const useAppStore = create<StoreState>((set, get) => ({
   tableNumber: '',
   customerName: 'Guest',
   guestCount: 1,
+  businessCustomer: null,
   cartDiscountPercent: 0,
   lastCreatedOrder: null,
 
@@ -403,7 +409,7 @@ export const useAppStore = create<StoreState>((set, get) => ({
   },
 
   logout: () => {
-    set({ currentUser: null, connectedOutlet: null, orders: [], tickets: [], cartItems: [] });
+    set({ currentUser: null, connectedOutlet: null, orders: [], tickets: [], cartItems: [], customerName: 'Guest', businessCustomer: null });
   },
 
   // Cart actions
@@ -487,6 +493,10 @@ export const useAppStore = create<StoreState>((set, get) => ({
       guestCount: guests || 1,
       tableNumber: table || get().tableNumber,
     }),
+  setBusinessCustomer: (customer) =>
+    set(customer
+      ? { customerName: customer.name.trim(), businessCustomer: { gstin: customer.gstin, address: customer.address.trim() } }
+      : { customerName: 'Guest', businessCustomer: null }),
   setCartDiscountPercent: (percent) => set({ cartDiscountPercent: percent }),
 
   // Specialized Cashier Actions
@@ -503,6 +513,7 @@ export const useAppStore = create<StoreState>((set, get) => ({
       orderType: state.orderType,
       cartItems: [...state.cartItems],
       cartDiscountPercent: state.cartDiscountPercent,
+      businessCustomer: state.businessCustomer,
       note: note || `Held for ${state.customerName}`,
       heldAt: new Date().toISOString(),
     };
@@ -513,6 +524,7 @@ export const useAppStore = create<StoreState>((set, get) => ({
       cartDiscountPercent: 0,
       customerName: 'Guest',
       guestCount: 1,
+      businessCustomer: null,
     });
     persistState({ heldOrders: updatedHeld });
     get().logAuditEvent('shift_audit', `Held active order ${newHeld.orderNumber} (${newHeld.customerName})`);
@@ -531,6 +543,7 @@ export const useAppStore = create<StoreState>((set, get) => ({
       tableNumber: held.tableNumber,
       orderType: held.orderType,
       cartDiscountPercent: held.cartDiscountPercent,
+      businessCustomer: held.businessCustomer ?? null,
     });
     persistState({ heldOrders: remainingHeld });
     get().logAuditEvent('shift_audit', `Recalled held order ${held.orderNumber} into active cart`);
@@ -559,7 +572,7 @@ export const useAppStore = create<StoreState>((set, get) => ({
   // Checkout action
   checkout: (paymentMode, cashTendered, paymentReference, resume = false) => {
     const state = get();
-    const { cartItems, orderType, tableNumber, customerName, guestCount, cartDiscountPercent, settings } = state;
+    const { cartItems, orderType, tableNumber, customerName, guestCount, cartDiscountPercent, settings, businessCustomer } = state;
     
     const outlet = state.connectedOutlet;
     const storageKey = outlet && pendingCheckoutKey(outlet.outletId, outlet.id);
@@ -569,6 +582,9 @@ export const useAppStore = create<StoreState>((set, get) => ({
     if (!pending && cartItems.length === 0) throw new Error('Add an item before checkout.');
     if (!pending && cartItems.length > MAX_CHECKOUT_LINES) {
       throw new Error(`A sale can have at most ${MAX_CHECKOUT_LINES} different items. Remove some lines or split the order.`);
+    }
+    if (!pending && businessCustomer && settings.isGstEnabled === false) {
+      throw new Error('This outlet does not issue GST invoices. Remove the business customer to continue.');
     }
     const taxResult = calculateCheckoutTotals(cartItems, cartDiscountPercent, settings,
       settings.stateCode ?? outlet?.stateCode ?? state.businesses.find((business) => business.id === state.activeBusinessId)?.stateCode);
@@ -580,6 +596,7 @@ export const useAppStore = create<StoreState>((set, get) => ({
         id: crypto.randomUUID(), items: cartItems, orderType, tableNumber,
         customerName, guestCount, discountPercent: cartDiscountPercent, paymentMode,
         cashTendered, paymentReference, expectedTotal: taxResult.grandTotal,
+        ...(businessCustomer && { customerGstin: businessCustomer.gstin, customerAddress: businessCustomer.address }),
       };
       window.localStorage.setItem(storageKey, JSON.stringify(request));
       const clearPending = () => {
@@ -597,7 +614,7 @@ export const useAppStore = create<StoreState>((set, get) => ({
         if (get().connectedOutlet?.outletId !== outlet.outletId || get().currentUser?.id !== outlet.id) return order;
         set({
           lastCreatedOrder: order, cartItems: [], cartDiscountPercent: 0,
-          customerName: 'Guest', guestCount: 1, tableNumber: '', orderType: 'takeaway',
+          customerName: 'Guest', guestCount: 1, businessCustomer: null, tableNumber: '', orderType: 'takeaway',
         });
         void updateRemoteWorkspace(outlet.outletId);
         return order;
@@ -635,6 +652,8 @@ export const useAppStore = create<StoreState>((set, get) => ({
       roundingAdjustment: taxResult.roundingAdjustment,
       type: orderType || 'takeaway',
       customerName: customerName || 'Guest',
+      customerGstin: businessCustomer?.gstin,
+      customerAddress: businessCustomer?.address,
       guestCount: guestCount || 1,
       tableNumber: (orderType === 'dine-in' || orderType === 'dine_in') ? tableNumber : undefined,
       items: [...cartItems],
@@ -702,6 +721,7 @@ export const useAppStore = create<StoreState>((set, get) => ({
       lastCreatedOrder: newOrder,
       customerName: 'Guest',
       guestCount: 1,
+      businessCustomer: null,
       tableNumber: '',
       orderType: 'takeaway',
     });
@@ -1345,7 +1365,7 @@ export const useAppStore = create<StoreState>((set, get) => ({
           cardSales: 0, upiSales: 0, grossSales: 0, totalDiscount: 0, totalTax: 0, refunds: 0,
         },
       };
-      set({ ...target, activeBusinessId: id, lastCreatedOrder: null, cartItems: [] });
+      set({ ...target, activeBusinessId: id, lastCreatedOrder: null, cartItems: [], customerName: 'Guest', businessCustomer: null });
       persistState({ ...target, activeBusinessId: id });
     }
 
@@ -1726,7 +1746,7 @@ export function activateOutletWorkspace(access: OutletAccess, initialWorkspace?:
       categories: [], addOnGroups: [], approvals: [], shiftHistory: [], auditLog: [], heldOrders: [],
       loyaltyCustomers: [], pettyCashExpenses: [], wasteLog: [], staffAttendance: [], kitchenAlert: null,
       settings: emptyOutletSettings(), currentShift: emptyOutletShift(access), cartItems: [],
-      lastCreatedOrder: null, cartDiscountPercent: 0, customerName: 'Guest', guestCount: 1, tableNumber: '', orderType: 'takeaway',
+      lastCreatedOrder: null, cartDiscountPercent: 0, customerName: 'Guest', guestCount: 1, businessCustomer: null, tableNumber: '', orderType: 'takeaway',
     });
   }
   if (initialWorkspace) {
