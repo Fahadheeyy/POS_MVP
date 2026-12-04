@@ -181,6 +181,8 @@ Open tenant B with "View Details" on its owner row.
 | 1.25c | Back as admin: "Active", "Paid until" 3 days ago, "Save billing". Reload `/pos` as owner B and sell. | Amber banner "Payment overdue: billing stops after <that date + 7 days>". The sale goes through. | MT-ADM-39 |
 | 1.25d | Set "Active" with "Paid until" a month ahead. Reload `/pos`. | No banner; sales work. "Recent activity" lists each `subscription.updated` with its reason. | MT-ADM-38 |
 | 1.25e | In Studio set `subscription_plans.max_users` for B's plan to B's current staff count. Invite a cashier from the outlet's invitation form. Set the value back. | "The <plan> plan allows N staff accounts. Disable a staff account or upgrade the plan." No invitation is created. | MT-ADM-40 |
+| 1.25f | Only with Razorpay test keys set (`docs/BILLING_SETUP.md`). Sign in as owner B → Owner dashboard → "Billing". Pick a plan and click "Continue to Razorpay"; pay with the test card from that guide. Back on Billing, reload after a minute. | Razorpay's payment page opens. Afterwards "Paid until" has moved forward, the page says "Renews automatically through Razorpay.", and the tenant page's Recent activity lists `subscription.provider_event`. Without keys the page says "Online payment is not set up yet." | MT-ADM-41, MT-ADM-44 |
+| 1.25g | As a cashier of B, open `/owner/billing`. Then cancel B's subscription on the Razorpay Dashboard (test mode) and reload Billing as owner B. | Cashier: access denied. Owner: "Automatic renewal has ended…", same "Paid until". | MT-ADM-42, MT-ADM-43 |
 | 1.26 | Under "Feature overrides", set one feature (for example kds) to "Disable" with a reason and click "Save override". Sign in as owner B and look for that feature. Then set it back to "Use plan default". | Saved and logged. Note whether the feature really disappears. | MT-ADM-32 |
 | 1.27 | Read "Recent activity". | **Known:** the onboarding from 1.13 is not listed. Check again after the archive in Session 10. | MT-ADM-33 |
 
@@ -846,7 +848,7 @@ Copy this for each run. Tick the individual rows in `TESTING.md` Part C as you g
 | 12 Resilience and layouts | | | |
 | 13 Full service and sign-off | | | |
 
-**Fixed-finding re-checks:** finding 1 (5.34) ☐ · 16 (5.35) ☐ · 17 (6.5) ☐ · 18 (11.15) ☐ · 19 (11.14) ☐ · 27 and 21-PIN (11.26) ☐ · 31 (5.37, 5.44, 5.44a, 5.44b, 9.40b) ☐ · 32 (1.25a–1.25e) ☐
+**Fixed-finding re-checks:** finding 1 (5.34) ☐ · 16 (5.35) ☐ · 17 (6.5) ☐ · 18 (11.15) ☐ · 19 (11.14) ☐ · 27 and 21-PIN (11.26) ☐ · 31 (5.37, 5.44, 5.44a, 5.44b, 9.40b) ☐ · 32 (1.25a–1.25g) ☐
 
 ## How to report a bug
 

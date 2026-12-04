@@ -96,6 +96,12 @@ export const OwnerDashboardPage: React.FC = () => {
             Overview
           </button>
           <button
+            onClick={() => navigate('/owner/billing')}
+            className="text-slate-500 hover:text-gray-900 transition-colors"
+          >
+            Billing
+          </button>
+          <button
             onClick={() => navigate('/owner/reports')}
             className="text-slate-500 hover:text-gray-900 transition-colors"
           >

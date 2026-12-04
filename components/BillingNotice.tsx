@@ -10,6 +10,7 @@ const REFRESH_MS = 15 * 60_000;
 /** Subscription warnings for the signed-in outlet (trial ending, payment overdue, sales paused). */
 export const BillingNotice: React.FC = () => {
   const outletId = useAppStore((state) => state.connectedOutlet?.outletId);
+  const isOwner = useAppStore((state) => state.connectedOutlet?.role === 'owner');
   const [billing, setBilling] = useState<BillingState | null>(null);
 
   useEffect(() => {
@@ -36,6 +37,11 @@ export const BillingNotice: React.FC = () => {
         <p className="font-bold text-sm leading-tight">{notice.title}</p>
         <p className="text-xs mt-0.5">{notice.detail}</p>
       </div>
+      {isOwner && (
+        <a href="/owner/billing" className="ml-auto shrink-0 self-center rounded-lg border border-current px-3 py-1.5 text-xs font-bold">
+          Renew now
+        </a>
+      )}
     </div>
   );
 };

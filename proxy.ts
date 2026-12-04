@@ -13,8 +13,9 @@ export const config = {
      * - _next/image (image optimization files)
      * - favicon.ico (favicon file)
      * - assets/ (public assets: logos, SVGs, images)
+     * - api/webhooks/ (signed server-to-server calls such as Razorpay; no user session)
      * - .*\\.(?:svg|png|jpg|jpeg|gif|webp)$
      */
-    '/((?!_next/static|_next/image|favicon.ico|assets/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|assets/|api/webhooks/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
   ],
 };

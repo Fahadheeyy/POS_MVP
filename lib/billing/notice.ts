@@ -46,7 +46,7 @@ export const BILLING_STATE_LABELS: Record<BillingState['state'], string> = {
 export function billingNotice(billing: BillingState | null, now = new Date()): BillingNotice | null {
   if (!billing) return null;
   const blocked = (title: string): BillingNotice => ({
-    tone: 'blocked', title, detail: `New sales are paused. ${RECORDS_STILL_OPEN} Ask the TIKKIT team to renew.`,
+    tone: 'blocked', title, detail: `New sales are paused. ${RECORDS_STILL_OPEN} Renew the subscription to start selling again.`,
   });
   switch (billing.state) {
     case 'none': return blocked('No subscription plan is set up for this business');
