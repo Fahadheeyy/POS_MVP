@@ -499,6 +499,8 @@
     "production": {
       "auth": {
         "additional_redirect_urls": [
+          "https://tikkit-pos-psi.vercel.app/**",
+          "https://tikkit-pos-psi.vercel.app/auth/callback",
           "https://tikkit-pos.vercel.app/**",
           "https://tikkit-pos.vercel.app/auth/callback",
           "http://localhost:3000/**"
@@ -514,7 +516,7 @@
             "verify_enabled": true
           }
         },
-        "site_url": "https://tikkit-pos.vercel.app",
+        "site_url": "https://tikkit-pos-psi.vercel.app",
         "sms": {
           "enable_confirmations": true
         }
@@ -530,7 +532,7 @@
           "enabled": false
         }
       },
-      "project_id": "ijmmkomdzujuppvawugj"
+      "project_id": "cqouhpdntkvonvdmclsp"
     }
   }
 }

@@ -497,7 +497,7 @@ sequenceDiagram
 - **CI Pipeline (`.github/workflows/checks.yml`):** Runs on `push` and `pull_request` (`ubuntu-latest`, Node `22`), executing `npm ci`, `npm test`, `npm run lint`, `npx tsc --noEmit --incremental false`, and `npm run build`.
 - **Supabase Environment Split (`supabase/config.jsonc`):**
   - Local dev (`project_id: POS_MVP`): PostgreSQL `17`, API `54321`, DB `54322`, Studio `54323`, auto-confirm email (`6`-digit OTP), seeds `demo_outlet.sql` -> `demo_catalog.sql` -> `seed.sql` (rebranding local tenant to `Daybreak Coffee` with `00023`/`00026` expanded menu).
-  - Remote production (`project_id: ijmmkomdzujuppvawugj`): `https://tikkit-pos.vercel.app`, email confirmations enabled (`8`-digit OTP), TOTP MFA enabled, connection pooler configured (`default_pool_size: 15`, `max_client_conn: 200`).
+  - Remote production (`project_id: cqouhpdntkvonvdmclsp`): `https://tikkit-pos-psi.vercel.app`, email confirmations enabled (`8`-digit OTP), TOTP MFA enabled, connection pooler configured (`default_pool_size: 15`, `max_client_conn: 200`).
 
 ---
 
