@@ -1,5 +1,6 @@
 "use client";
 import { monthlyTaxReport } from '@/lib/tax/monthlyReport';
+import { toCsv } from '@/lib/reports/csv';
 import { businessDate, businessDateDaysAgo } from '@/utils/businessDate';
 import React, { useState } from 'react';
 import { useNavigate } from "@/lib/navigation";
@@ -218,10 +219,11 @@ export const ReportsPage: React.FC = () => {
     } else if (activeReport === 'gstr1_ca_package') {
       filename = `GST-working-papers_${filingMonth}.csv`;
       rows = [
-        ['GSTIN', 'Document type', 'Document number', 'Original invoice', 'Date (IST)', 'State code',
-          'GST rate', 'Taxable value', 'CGST', 'SGST', 'Total'],
+        ['GSTIN', 'Document type', 'Document number', 'Original invoice', 'Date (IST)', 'Supply type',
+          'Recipient GSTIN', 'Recipient name', 'State code', 'GST rate', 'Taxable value', 'CGST', 'SGST', 'Total'],
         ...taxEntries.map((entry) => [entry.gstin, entry.documentType, entry.documentNumber, entry.invoiceNumber,
-          entry.date, entry.stateCode, String(entry.gstRate), entry.taxableValue.toFixed(2),
+          entry.date, entry.supplyType, entry.recipientGstin, entry.recipientName,
+          entry.stateCode, String(entry.gstRate), entry.taxableValue.toFixed(2),
           entry.cgst.toFixed(2), entry.sgst.toFixed(2), entry.total.toFixed(2)]),
       ];
     } else if (breakdown) {
@@ -240,11 +242,7 @@ export const ReportsPage: React.FC = () => {
       ];
     }
 
-    const csvCell = (value: string) => {
-      const escaped = /^[=+@\t\r]|^-(?![0-9]+(?:[.][0-9]+)?$)/.test(value) ? `'${value}` : value;
-      return `"${escaped.replace(/"/g, '""')}"`;
-    };
-    downloadFile(filename, '\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\n'), 'text/csv;charset=utf-8');
+    downloadFile(filename, toCsv(rows), 'text/csv;charset=utf-8');
   };
 
   function downloadFile(name: string, contents: string, type: string) {
@@ -584,7 +582,7 @@ export const ReportsPage: React.FC = () => {
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-gray-50">
-                      <tr>{['Document', 'Date', 'GSTIN', 'State', 'Rate', 'Taxable value', 'CGST', 'SGST', 'Total'].map((field) =>
+                      <tr>{['Document', 'Date', 'GSTIN', 'Supply', 'Buyer GSTIN', 'State', 'Rate', 'Taxable value', 'CGST', 'SGST', 'Total'].map((field) =>
                         <th key={field} scope="col" className="p-2">{field}</th>)}</tr>
                     </thead>
                     <tbody>
@@ -593,6 +591,8 @@ export const ReportsPage: React.FC = () => {
                           <td className="p-2">{entry.documentNumber}</td>
                           <td className="p-2">{entry.date}</td>
                           <td className="p-2">{entry.gstin}</td>
+                          <td className="p-2">{entry.supplyType}</td>
+                          <td className="p-2 font-mono">{entry.recipientGstin || '—'}</td>
                           <td className="p-2">{entry.stateCode}</td>
                           <td className="p-2">{entry.gstRate}%</td>
                           <td className="p-2">{formatINR(entry.taxableValue)}</td>

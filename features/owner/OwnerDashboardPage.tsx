@@ -5,6 +5,7 @@ import React, { useState } from 'react';
 import { useNavigate } from "@/lib/navigation";
 import { refreshOutletWorkspace, useAppStore } from '../../store';
 import { Header } from '../../components/Header';
+import { BillingNotice } from '../../components/BillingNotice';
 import { AddTeamMemberModal } from '@/components/AddTeamMemberModal';
 import { supabase } from '@/lib/supabase/client';
 import { formatINR } from '../../utils/formatters';
@@ -95,6 +96,12 @@ export const OwnerDashboardPage: React.FC = () => {
             Overview
           </button>
           <button
+            onClick={() => navigate('/owner/billing')}
+            className="text-slate-500 hover:text-gray-900 transition-colors"
+          >
+            Billing
+          </button>
+          <button
             onClick={() => navigate('/owner/reports')}
             className="text-slate-500 hover:text-gray-900 transition-colors"
           >
@@ -114,6 +121,7 @@ export const OwnerDashboardPage: React.FC = () => {
           </button>
         </div>
       </Header>
+      <BillingNotice />
 
       <div className="flex-1 p-3.5 sm:p-6 max-w-6xl w-full mx-auto space-y-5">
         {!ledger.count && !ledger.refunds && <p className="screen-state" role="status">No sales or refunds in this period.</p>}

@@ -273,25 +273,27 @@ export function calculateGst(params: GstCalculationParams): GstCalculationResult
 }
 
 /**
- * Generate GST Rule 46 Consecutive Alphanumeric Invoice Number
- * Formatted as e.g. SLI/2627/000042 or INV-SLI/26/0001 (Strictly <= 16 characters per Rule 46(b))
+ * Generate GST Rule 46 Consecutive Alphanumeric Invoice Number, at most 16 characters (Rule 46(b)).
+ * E.g. SLI/2627/0042, or TIKKIT/26/10000 when the full form would be too long. The sequence is
+ * never shortened, so distinct sequences always give distinct numbers: a long prefix is cut
+ * instead (keeping its trailing '/' or '-').
  */
 export function formatRule46InvoiceNumber(
   prefix: string,
   sequenceNumber: number,
   financialYear: string = '2627'
 ): string {
-  // Ensure maximum 16 characters strictly
   const cleanPrefix = prefix.replace(/[^A-Za-z0-9\/-]/g, '');
-  // Format sequence with padding
   const seqPadded = String(sequenceNumber).padStart(4, '0');
-  let full = `${cleanPrefix}${financialYear}/${seqPadded}`;
-  if (full.length > 16) {
-    // If prefix was too long, use short 2-digit FY prefix e.g. '26'
-    const shortFy = financialYear.substring(0, 2);
-    full = `${cleanPrefix}${shortFy}/${seqPadded}`;
-  }
-  return full.substring(0, 16);
+  const full = `${cleanPrefix}${financialYear}/${seqPadded}`;
+  if (full.length <= 16) return full;
+  // Use the 2-digit FY ('26'), then cut the prefix to fit.
+  const tail = `${financialYear.substring(0, 2)}/${seqPadded}`;
+  if (tail.length > 16) throw new Error('Invoice sequence exhausted');
+  const separator = /[\/-]$/.test(cleanPrefix) ? cleanPrefix.slice(-1) : '';
+  const body = separator ? cleanPrefix.slice(0, -1) : cleanPrefix;
+  const room = 16 - tail.length - separator.length;
+  return room > 0 ? `${body.slice(0, room)}${separator}${tail}` : tail;
 }
 
 /**

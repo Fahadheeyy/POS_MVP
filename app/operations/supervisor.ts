@@ -22,9 +22,15 @@ export async function approveRefund(input: z.input<typeof approvalSchema>): Prom
     return { error: 'This workspace does not grant access to this operation.' };
   }
 
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!supabaseUrl || !supabaseKey) {
+    return { error: 'Server authentication configuration is missing.' };
+  }
+
   const supabase = createSupabaseClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)!,
+    supabaseUrl,
+    supabaseKey,
     { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } },
   );
 

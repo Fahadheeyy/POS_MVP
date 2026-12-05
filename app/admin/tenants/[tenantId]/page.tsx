@@ -4,6 +4,7 @@ import { notFound, redirect } from 'next/navigation';
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { configureTenant } from './actions';
+import { BILLING_STATE_LABELS, lastDayCovered, lastDayCoveredIso, type BillingState } from '@/lib/billing/notice';
 
 const inputClass = 'rounded border border-slate-300 p-2';
 const sectionClass = 'grid gap-4 tikkit-card p-5';
@@ -36,7 +37,7 @@ export default async function TenantWorkspace({
   const { tenantId } = await params;
   if (!z.guid().safeParse(tenantId).success) notFound();
 
-  const [tenant, outlets, subscription, overrides, plans, features, states, audit, feedback] = await Promise.all([
+  const [tenant, outlets, subscription, overrides, plans, features, states, audit, billing, feedback] = await Promise.all([
     supabase.from('tenants').select('name, slug, status').eq('id', tenantId).maybeSingle(),
     supabase.from('outlets').select('id, name, code, city, status, outlet_business_profiles(fssai_number)')
       .eq('tenant_id', tenantId).order('name')
@@ -55,9 +56,10 @@ export default async function TenantWorkspace({
     supabase.from('states').select('code, name').eq('is_active', true).order('name'),
     supabase.from('audit_logs').select('id, action, created_at, metadata').eq('tenant_id', tenantId)
       .order('created_at', { ascending: false }).limit(25),
+    supabase.rpc('get_platform_tenant_billing', { p_tenant: tenantId }),
     searchParams,
   ]);
-  if ([tenant, outlets, subscription, overrides, plans, features, states, audit].some((result) => result.error)) {
+  if ([tenant, outlets, subscription, overrides, plans, features, states, audit, billing].some((result) => result.error)) {
     throw new Error('Tenant configuration is unavailable.');
   }
   if (!tenant.data) notFound();
@@ -67,7 +69,9 @@ export default async function TenantWorkspace({
   const activePlans = plans.data?.filter((plan) => plan.is_active) ?? [];
   const currentPlan = plans.data?.find((plan) => plan.id === subscription.data?.plan_id);
   const keys = [...new Set(features.data?.map((feature) => feature.feature_key))].sort();
+  const usage = billing.data as BillingState | null;
   const message = feedback.error === 'duplicate' ? 'This outlet code is already in use.'
+    : feedback.error === 'plan' ? 'The plan limit stops this: upgrade the plan, archive an outlet or disable staff first.'
     : feedback.error === 'invalid' ? 'Check the form fields and try again.'
     : feedback.error ? 'The configuration change could not be saved.' : null;
 
@@ -128,8 +132,15 @@ export default async function TenantWorkspace({
         )}
       </section>
       <section className={sectionClass}>
-        <h2 className="text-lg font-semibold">Subscription plan</h2>
-        <p>{currentPlan?.name ?? 'No plan assigned'}{subscription.data && ` · ${subscription.data.status}`}</p>
+        <h2 className="text-lg font-semibold">Subscription and billing</h2>
+        <p>{currentPlan?.name ?? 'No plan assigned'}{usage && ` · ${BILLING_STATE_LABELS[usage.state]}`}</p>
+        {usage?.periodEnd && (
+          <p>{usage.state === 'trial' || usage.state === 'trial_ended' ? 'Trial until' : 'Paid until'} {lastDayCovered(usage.periodEnd)}
+            {usage.graceEndsAt && ` · sales stop after ${lastDayCovered(usage.graceEndsAt)} if unpaid`}</p>
+        )}
+        {usage && (
+          <p>Outlets {usage.outlets}{usage.maxOutlets != null && ` of ${usage.maxOutlets}`} · Staff accounts {usage.users}{usage.maxUsers != null && ` of ${usage.maxUsers}`}</p>
+        )}
         {editable && activePlans.length > 0 && (
           <form action={save} className="flex flex-wrap items-end gap-3">
             <input type="hidden" name="operation" value="subscription.plan_changed" />
@@ -139,6 +150,23 @@ export default async function TenantWorkspace({
             </select></label>
             <Reason />
             <button className={buttonClass}>Assign plan</button>
+          </form>
+        )}
+        {editable && subscription.data && (
+          <form action={save} className="flex flex-wrap items-end gap-3">
+            <input type="hidden" name="operation" value="subscription.updated" />
+            <label className="grid gap-1">Billing status<select name="status" defaultValue={subscription.data.status} className={inputClass}>
+              <option value="active">Active (paid)</option>
+              <option value="trialing">Free trial</option>
+              <option value="past_due">Payment overdue</option>
+              <option value="suspended">Suspended</option>
+              <option value="canceled">Cancelled</option>
+            </select></label>
+            <label className="grid gap-1">Paid until (last day, IST)
+              <input type="date" name="periodEnd" required defaultValue={usage?.periodEnd ? lastDayCoveredIso(usage.periodEnd) : ''} className={inputClass} />
+            </label>
+            <Reason />
+            <button className={buttonClass}>Save billing</button>
           </form>
         )}
       </section>

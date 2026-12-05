@@ -141,6 +141,8 @@ export interface Order {
   type: OrderType;
   customerName: string;
   customerPhone?: string;
+  customerGstin?: string; // Business (B2B) buyer's GSTIN, printed on the tax invoice
+  customerAddress?: string;
   guestCount: number;
   tableNumber?: string;
   items: CartItem[];
@@ -300,6 +302,9 @@ export interface SystemSettings {
   isGstEnabled?: boolean;
   roundingStrategy?: 'round_half_up' | 'none';
   stateCode?: string;
+  stateName?: string;
+  legalName?: string; // Legal name on the outlet's GST registration (Rule 46(a))
+  tradeName?: string;
   autoPrintReceipt?: boolean;
   // Setup & Payment Flow Preferences
   isSetupCompleted?: boolean;
@@ -321,8 +326,15 @@ export interface HeldOrder {
   orderType: OrderType;
   cartItems: CartItem[];
   cartDiscountPercent: number;
+  businessCustomer?: BusinessCustomer | null;
   note?: string;
   heldAt: string;
+}
+
+/** A GST-registered buyer who needs a business (B2B) tax invoice. */
+export interface BusinessCustomer {
+  gstin: string;
+  address: string;
 }
 
 export interface CustomerLoyalty {

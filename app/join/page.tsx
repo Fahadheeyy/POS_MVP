@@ -6,7 +6,9 @@ export default function JoinPage() {
   const [message,setMessage] = useState('');
   const [busy,setBusy] = useState(false);
   useEffect(() => {
-    if (new URLSearchParams(location.search).has('expired')) setMessage('This invitation expired or belongs to another address. Ask your manager for a new link.');
+    const query = new URLSearchParams(location.search);
+    if (query.has('full')) setMessage('Every staff account on this business\'s plan is in use. Ask your manager to free a seat or upgrade the plan, then open the link again.');
+    else if (query.has('expired')) setMessage('This invitation expired or belongs to another address. Ask your manager for a new link.');
   }, []);
   return <main className="mx-auto max-w-md p-6"><h1 className="tikkit-heading text-2xl">Join your outlet</h1>
     <form className="mt-4 grid gap-3" onSubmit={async event => {

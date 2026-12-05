@@ -31,6 +31,11 @@ const configuration = z.discriminatedUnion('operation', [
     plan: z.string().min(1).max(120),
   }),
   fields.extend({
+    operation: z.literal('subscription.updated'),
+    status: z.enum(['trialing', 'active', 'past_due', 'suspended', 'canceled']),
+    periodEnd: z.string().regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/),
+  }),
+  fields.extend({
     operation: z.literal('feature.override_changed'),
     feature: z.string().min(1).max(120),
     mode: z.enum(['enabled', 'disabled', 'inherit']),
@@ -56,6 +61,8 @@ export async function configureTenant(tenantId: string, formData: FormData) {
   });
   if (error?.code === '42501') redirect('/access-denied');
   if (error?.code === '23505') redirect(`${path}?error=duplicate`);
+  // Plan limits (migration 00034): an outlet beyond max_outlets, or a plan the business outgrew.
+  if (error?.message?.includes('plan allows')) redirect(`${path}?error=plan`);
   if (error) redirect(`${path}?error=save`);
 
   revalidatePath(path);

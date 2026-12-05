@@ -8,10 +8,12 @@ import { useAppStore } from '../../store';
 import { Product, PaymentMode } from '../../types';
 import { Header } from '../../components/Header';
 import { OfflineBanner } from '../../components/OfflineBanner';
+import { BillingNotice } from '../../components/BillingNotice';
 import { ProductCustomizationModal } from './ProductCustomizationModal';
 import { calculateCheckoutTotals } from '@/lib/tax/checkoutTotals';
 import { OrderSuccessfulModal } from '../payment/OrderSuccessfulModal';
 import { CashierRevenueModal } from './CashierRevenueModal';
+import { BusinessInvoiceDialog } from './BusinessInvoiceDialog';
 import { formatINR } from '../../utils/formatters';
 import { sounds } from '../../utils/audio';
 import {
@@ -24,6 +26,7 @@ import {
   Banknote,
   CreditCard,
   TrendingUp,
+  Building2,
 } from 'lucide-react';
 
 export const POSPage: React.FC = () => {
@@ -50,6 +53,8 @@ export const POSPage: React.FC = () => {
     tableNumber,
     setOrderType,
     setTableNumber,
+    customerName,
+    businessCustomer,
   } = useAppStore();
 
   const [panel, setPanel] = useState<'menu' | 'order'>('menu');
@@ -60,6 +65,7 @@ export const POSPage: React.FC = () => {
   // Modals matching user's design flows
   const [showOrderSuccessModal, setShowOrderSuccessModal] = useState<boolean>(false);
   const [showRevenueModal, setShowRevenueModal] = useState<boolean>(false);
+  const [showBusinessDialog, setShowBusinessDialog] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
   const [checkingOut, setCheckingOut] = useState(false);
 
@@ -216,7 +222,7 @@ export const POSPage: React.FC = () => {
         if (showOrderSuccessModal) setShowOrderSuccessModal(false);
         else if (customizingProduct) setCustomizingProduct(null);
       } else if (e.key === 'Enter' && !(e.target instanceof HTMLElement && e.target.closest('button, a, select'))) {
-        if (!pending && !showRevenueModal && !showOrderSuccessModal && !customizingProduct && cartItems.length > 0) {
+        if (!pending && !showRevenueModal && !showBusinessDialog && !showOrderSuccessModal && !customizingProduct && cartItems.length > 0) {
           e.preventDefault();
           handleDirectCheckout();
         }
@@ -225,7 +231,7 @@ export const POSPage: React.FC = () => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [cartItems, showOrderSuccessModal, customizingProduct, checkingOut, selectedPaymentMode, cashTendered, orderType, tableNumber, pending, pendingError, showRevenueModal]);
+  }, [cartItems, showOrderSuccessModal, customizingProduct, checkingOut, selectedPaymentMode, cashTendered, orderType, tableNumber, pending, pendingError, showRevenueModal, showBusinessDialog]);
 
   // Selected category title
   const currentCategoryObj = categories.find((c) => c.id === selectedCategory);
@@ -267,6 +273,7 @@ export const POSPage: React.FC = () => {
       </Header>
 
       <OfflineBanner />
+      <BillingNotice />
 
       {/* Main Split Layout: Cool Slate Canvas (Left) + Pure White Order Cart (Right) */}
       {pending && !checkingOut && <section className="screen-state" role="alert">
@@ -527,6 +534,25 @@ export const POSPage: React.FC = () => {
                   </div>
                 )}
 
+                {(isGstEnabled || businessCustomer) && (
+                  <div className="flex items-center justify-between gap-2 text-xs pt-1">
+                    {businessCustomer ? (
+                      <span className="min-w-0 truncate text-slate-700" title={`${customerName} · GSTIN ${businessCustomer.gstin}`}>
+                        Bill to <span className="font-semibold">{customerName}</span>{' '}
+                        <span className="font-mono text-[11px] text-slate-500">{businessCustomer.gstin}</span>
+                      </span>
+                    ) : (
+                      <span className="text-slate-500">Walk-in customer</span>
+                    )}
+                    <button type="button" disabled={checkingOut || !!pending}
+                      onClick={() => setShowBusinessDialog(true)}
+                      className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40">
+                      <Building2 size={12} aria-hidden="true" />
+                      {businessCustomer ? 'Edit GSTIN' : 'Business invoice (GSTIN)'}
+                    </button>
+                  </div>
+                )}
+
                 <div className="flex justify-between text-sm font-bold text-gray-900 pt-1.5 border-t border-slate-200">
                   <span>Total</span>
                   <span className="font-extrabold text-base text-gray-900 font-mono">
@@ -715,6 +741,8 @@ export const POSPage: React.FC = () => {
         isOpen={showOrderSuccessModal}
         onClose={() => setShowOrderSuccessModal(false)}
       />
+
+      <BusinessInvoiceDialog isOpen={showBusinessDialog} onClose={() => setShowBusinessDialog(false)} />
 
       {/* Cashier Today's Revenue Modal */}
       <CashierRevenueModal

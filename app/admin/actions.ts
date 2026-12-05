@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { OUTLET_COOKIE } from '@/lib/auth/operationalAccess';
+import { hasGstinFormat } from '@/lib/tax/gstin';
 
 const reason = z.string().trim().min(1).max(500);
 const newTenant = z.object({
@@ -54,8 +55,10 @@ const outletFieldsSchema = z.object({
   themeColor: z.string().trim().max(20).default('#FF4F1A'),
   stateCode: z.string().regex(/^[0-9]{2}$/).default('29'),
   legalEntityName: z.string().trim().max(180).default(''),
-  gstin: z.string().trim().max(15).default(''),
-  fssai: z.string().trim().max(14).default(''),
+  gstin: z.string().trim().default('').transform((value) => value.toUpperCase())
+    .refine((value) => value === '' || hasGstinFormat(value), 'Enter a valid 15-character GSTIN, or leave it blank.'),
+  fssai: z.string().trim().default('')
+    .refine((value) => value === '' || /^[0-9]{14}$/.test(value), 'Enter the 14-digit FSSAI licence number, or leave it blank.'),
   serviceChargePercent: z.number().min(0).max(25).default(0),
   isCompositionScheme: z.boolean().default(false),
   tableCount: z.number().int().min(0).max(100).default(16),
@@ -65,17 +68,22 @@ const outletFieldsSchema = z.object({
   features: outletFeaturesSchema,
 });
 
+/** A GSTIN starts with its state's code: one for another state cannot be the outlet's. */
+const gstinMatchesState = (value: { gstin?: string; stateCode: string }) =>
+  !value.gstin || value.gstin.slice(0, 2) === value.stateCode;
+const gstinStateMessage = { message: 'The GSTIN must start with the outlet\'s state code.', path: ['gstin'] };
+
 const onboardOwnerSchema = outletFieldsSchema.extend({
   ownerName: z.string().trim().min(1).max(120),
   ownerPhone: z.string().trim().max(20).default(''),
   ownerEmail: z.email().max(254),
   ownerPassword: z.string().min(6).max(200),
-});
+}).refine(gstinMatchesState, gstinStateMessage);
 
 const addOutletSchema = outletFieldsSchema.extend({
   tenantId: z.guid(),
   ownerProfileId: z.guid().optional().nullable(),
-});
+}).refine(gstinMatchesState, gstinStateMessage);
 
 async function requireSuperAdmin() {
   const supabase = await createClient();
@@ -176,28 +184,37 @@ export async function onboardOwnerAndOutletAction(
   const cleanSlug = d.slug.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '') || `tenant-${Date.now()}`;
   const outletCode = (cleanSlug.replace(/[^a-z0-9]/g, '').slice(0, 6).toUpperCase() || 'OUT') + '-' + Math.floor(10 + Math.random() * 89);
 
-  // 1. Create or retrieve Supabase Auth user
-  let authUserId: string | null = null;
+  // 1. Create the owner's login. An email that already has a login is refused: onboarding must
+  // never change an existing user's password (TESTING.md finding 3).
   const { data: createdAuth, error: createAuthError } = await admin.auth.admin.createUser({
     email: normalizedEmail,
     password: d.ownerPassword,
     email_confirm: true,
     user_metadata: { name: d.ownerName },
   });
-
-  if (createAuthError) {
-    // If user already exists, update password and reuse
-    const { data: listRes } = await admin.auth.admin.listUsers({ perPage: 200 });
-    const users = (listRes?.users ?? []) as Array<{ id: string; email?: string }>;
-    const existingAuth = users.find((u) => u.email?.toLowerCase() === normalizedEmail);
-    if (!existingAuth) {
-      return { success: false, error: createAuthError.message || 'Could not create owner login account.' };
-    }
-    await admin.auth.admin.updateUserById(existingAuth.id, { password: d.ownerPassword, email_confirm: true });
-    authUserId = existingAuth.id;
-  } else {
-    authUserId = createdAuth.user.id;
+  if (createAuthError || !createdAuth?.user) {
+    const exists = /already (been )?registered|already exists/i.test(createAuthError?.message ?? '');
+    return {
+      success: false,
+      error: exists
+        ? 'A login already exists for this email. Use a different owner email, or add an outlet to that owner\'s business instead.'
+        : 'Could not create the owner login. Try again.',
+    };
   }
+  const authUserId = createdAuth.user.id;
+
+  // Any failure from here on removes everything created so far (finding 4): the business and its
+  // outlet (and, through ON DELETE CASCADE, its subscription, profiles, tables and memberships),
+  // the owner profile, and the new login.
+  let tenantId: string | null = null;
+  let outletId: string | null = null;
+  const fail = async (message: string) => {
+    if (outletId) await admin.from('pos_preferences').delete().eq('outlet_id', outletId);
+    if (tenantId) await admin.from('tenants').delete().eq('id', tenantId);
+    await admin.from('profiles').delete().eq('auth_user_id', authUserId);
+    await admin.auth.admin.deleteUser(authUserId);
+    return { success: false, error: message };
+  };
 
   // 2. Resolve state & subscription plan
   const [{ data: stateRow }, { data: plans }, { data: ownerRole }] = await Promise.all([
@@ -208,9 +225,7 @@ export async function onboardOwnerAndOutletAction(
 
   const targetPlanCode = d.planTier === 'trial' ? 'starter' : d.planTier;
   const planId = plans?.find((p) => p.code === targetPlanCode)?.id || plans?.[0]?.id;
-  if (!planId || !ownerRole) {
-    return { success: false, error: 'Reference plan or owner role not found in database.' };
-  }
+  if (!planId || !ownerRole) return fail('Reference plan or owner role not found in database.');
 
   // 3. Create Tenant
   const { data: tenant, error: tenantErr } = await admin.from('tenants').insert({
@@ -222,16 +237,15 @@ export async function onboardOwnerAndOutletAction(
     status: 'active',
     metadata: { themeColor: d.themeColor },
   }).select('id').single();
+  if (tenantErr || !tenant) return fail('Could not create the business. Try again.');
+  tenantId = tenant.id;
 
-  if (tenantErr || !tenant) {
-    return { success: false, error: tenantErr?.message || 'Failed to create tenant.' };
-  }
-
-  await admin.from('tenant_subscriptions').insert({
+  const { error: subscriptionErr } = await admin.from('tenant_subscriptions').insert({
     tenant_id: tenant.id,
     plan_id: planId,
     status: d.planTier === 'trial' ? 'trialing' : 'active',
   });
+  if (subscriptionErr) return fail('Could not assign the subscription plan.');
 
   // 4. Create First Outlet
   const { data: outlet, error: outletErr } = await admin.from('outlets').insert({
@@ -247,38 +261,41 @@ export async function onboardOwnerAndOutletAction(
     phone: d.phone,
     email: d.email,
   }).select('id').single();
-
   if (outletErr || !outlet) {
-    return { success: false, error: outletErr?.message || 'Failed to create outlet.' };
+    return fail(/plan allows/.test(outletErr?.message ?? '') ? outletErr!.message : 'Could not create the outlet. Try again.');
   }
+  outletId = outlet.id;
 
   // 5. Business Profile, GST, Preferences, Tables
-  await admin.from('outlet_business_profiles').insert({
+  const { error: profileErr } = await admin.from('outlet_business_profiles').insert({
     outlet_id: outlet.id,
-    fssai_number: /^[0-9]{14}$/.test(d.fssai) ? d.fssai : null,
+    fssai_number: d.fssai || null,
     tagline: d.tagline,
     receipt_header: d.features.receiptHeader || d.name,
     receipt_footer: d.features.receiptFooter || 'Thank you for visiting!',
     service_charge_percent: d.serviceChargePercent,
     service_charge_enabled: d.serviceChargePercent > 0,
   });
+  if (profileErr) return fail('Could not save the outlet\'s business details.');
 
-  if (/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(d.gstin.toUpperCase())) {
-    await admin.from('outlet_gst_registrations').insert({
+  if (d.gstin) {
+    const { error: gstErr } = await admin.from('outlet_gst_registrations').insert({
       outlet_id: outlet.id,
-      gstin: d.gstin.toUpperCase(),
+      gstin: d.gstin,
       trade_name: d.name,
       legal_name: d.legalEntityName || d.brandName,
       composition_scheme: d.isCompositionScheme,
       state_code: d.stateCode,
       registered_address: `${d.address}, ${d.city}`,
     });
+    if (gstErr) return fail('Could not save the GST registration. Check that the GSTIN matches the outlet\'s state.');
   }
 
-  await admin.from('pos_preferences').insert({
+  const { error: prefErr } = await admin.from('pos_preferences').insert({
     outlet_id: outlet.id,
     settings: buildPreferencesPayload(d),
   });
+  if (prefErr) return fail('Could not save the outlet settings.');
 
   const tablesCount = d.features.tableManagement ? d.tableCount : 0;
   if (tablesCount > 0) {
@@ -290,7 +307,8 @@ export async function onboardOwnerAndOutletAction(
       capacity: 4,
       status: 'vacant',
     }));
-    await admin.from('dining_tables').insert(tableRows);
+    const { error: tablesErr } = await admin.from('dining_tables').insert(tableRows);
+    if (tablesErr) return fail('Could not create the dining tables.');
   }
 
   // 6. Link Owner Profile, Tenant Membership, Outlet Membership & PIN
@@ -304,33 +322,33 @@ export async function onboardOwnerAndOutletAction(
     title: 'Franchise Owner',
     is_active: true,
   }, { onConflict: 'email' }).select('id').single();
+  if (profErr || !profile) return fail('Could not create the owner profile.');
 
-  if (profErr || !profile) {
-    return { success: false, error: profErr?.message || 'Failed to create owner profile.' };
-  }
-
-  await admin.from('tenant_memberships').upsert({
+  const { error: tenantMemberErr } = await admin.from('tenant_memberships').upsert({
     tenant_id: tenant.id,
     profile_id: profile.id,
     is_owner: true,
   }, { onConflict: 'tenant_id,profile_id' });
+  if (tenantMemberErr) return fail('Could not make the owner a member of the business.');
 
-  await admin.from('outlet_memberships').upsert({
+  const { error: outletMemberErr } = await admin.from('outlet_memberships').upsert({
     outlet_id: outlet.id,
     profile_id: profile.id,
     role_id: ownerRole.id,
     is_primary: true,
     status: 'active',
   }, { onConflict: 'outlet_id,profile_id' });
+  if (outletMemberErr) return fail('Could not give the owner access to the outlet.');
 
   const pinHash = await bcrypt.hash(d.ownerPin, 10);
-  await admin.from('staff_pins').upsert({
+  const { error: pinErr } = await admin.from('staff_pins').upsert({
     profile_id: profile.id,
     outlet_id: outlet.id,
     pin_hash: pinHash,
   }, { onConflict: 'profile_id,outlet_id' });
+  if (pinErr) return fail('Could not save the owner PIN.');
 
-  await admin.from('audit_logs').insert({
+  const { error: auditErr } = await admin.from('audit_logs').insert({
     tenant_id: tenant.id,
     outlet_id: outlet.id,
     action: 'tenant.onboarded',
@@ -339,6 +357,7 @@ export async function onboardOwnerAndOutletAction(
     new_values: { ownerEmail: normalizedEmail, outletName: d.name, planTier: d.planTier },
     metadata: { auth_user_id: auth.user.id, reason: 'Platform admin onboarded owner and first outlet' },
   });
+  if (auditErr) return fail('Could not record the onboarding in the audit log.');
 
   revalidatePath('/admin');
   return { success: true, outletId: outlet.id };
@@ -368,6 +387,23 @@ export async function addOutletToTenantAction(
     admin.from('roles').select('id').eq('code', 'owner').is('tenant_id', null).single(),
   ]);
 
+  // Apply the plan chosen in the form before adding the outlet, so the outlet counts against it
+  // (plan limits, migration 00034). An existing subscription keeps its billing status and paid
+  // period: adding an outlet must not reactivate a suspended or lapsed business.
+  const targetPlanCode = d.planTier === 'trial' ? 'starter' : d.planTier;
+  const planId = plans?.find((p) => p.code === targetPlanCode)?.id;
+  if (planId) {
+    const { data: current } = await admin.from('tenant_subscriptions').select('tenant_id').eq('tenant_id', d.tenantId).maybeSingle();
+    const { error: planErr } = current
+      ? await admin.from('tenant_subscriptions').update({ plan_id: planId, updated_at: new Date().toISOString() }).eq('tenant_id', d.tenantId)
+      : await admin.from('tenant_subscriptions').insert({
+        tenant_id: d.tenantId,
+        plan_id: planId,
+        status: d.planTier === 'trial' ? 'trialing' : 'active',
+      });
+    if (planErr) return { success: false, error: 'Could not update the subscription plan.' };
+  }
+
   const { data: outlet, error: outletErr } = await admin.from('outlets').insert({
     tenant_id: d.tenantId,
     name: d.name,
@@ -388,7 +424,7 @@ export async function addOutletToTenantAction(
 
   await admin.from('outlet_business_profiles').insert({
     outlet_id: outlet.id,
-    fssai_number: /^[0-9]{14}$/.test(d.fssai) ? d.fssai : null,
+    fssai_number: d.fssai || null,
     tagline: d.tagline,
     receipt_header: d.features.receiptHeader || d.name,
     receipt_footer: d.features.receiptFooter || 'Thank you for visiting!',
@@ -396,10 +432,10 @@ export async function addOutletToTenantAction(
     service_charge_enabled: d.serviceChargePercent > 0,
   });
 
-  if (/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(d.gstin.toUpperCase())) {
+  if (d.gstin) {
     await admin.from('outlet_gst_registrations').insert({
       outlet_id: outlet.id,
-      gstin: d.gstin.toUpperCase(),
+      gstin: d.gstin,
       trade_name: d.name,
       legal_name: d.legalEntityName || d.brandName,
       composition_scheme: d.isCompositionScheme,
@@ -412,16 +448,6 @@ export async function addOutletToTenantAction(
     outlet_id: outlet.id,
     settings: buildPreferencesPayload(d),
   });
-
-  const targetPlanCode = d.planTier === 'trial' ? 'starter' : d.planTier;
-  const planId = plans?.find((p) => p.code === targetPlanCode)?.id;
-  if (planId) {
-    await admin.from('tenant_subscriptions').upsert({
-      tenant_id: d.tenantId,
-      plan_id: planId,
-      status: d.planTier === 'trial' ? 'trialing' : 'active',
-    }, { onConflict: 'tenant_id' });
-  }
 
   const tablesCount = d.features.tableManagement ? d.tableCount : 0;
   if (tablesCount > 0) {

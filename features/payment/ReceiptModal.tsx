@@ -1,7 +1,8 @@
 "use client";
 import { useDialogFocus } from '@/hooks/useDialogFocus';
 import React, { useState } from 'react';
-import { Order } from '../../types';
+import { Order, SystemSettings } from '../../types';
+import { halfRate, taxInvoiceDetails } from '@/lib/tax/taxInvoice';
 import { useAppStore } from '../../store';
 import { formatINR, formatDate, formatTime } from '../../utils/formatters';
 import { Printer, Check, X } from 'lucide-react';
@@ -12,8 +13,12 @@ interface ReceiptModalProps {
   onClose: () => void;
 }
 
-export const ReceiptSlip: React.FC<{ order: Order; settings: any }> = ({ order, settings: currentSettings }) => {
+export const ReceiptSlip: React.FC<{ order: Order; settings: SystemSettings }> = ({ order, settings: currentSettings }) => {
   const settings = order.receiptSettings ?? currentSettings;
+  // A tax invoice needs GST on and an invoice number. GST-off sales and demo orders get none
+  // (00032); older GST-off orders still carry a number that has no invoice behind it.
+  const isTaxInvoice = settings.isGstEnabled !== false && Boolean(order.invoiceNumber);
+  const invoice = taxInvoiceDetails(order, settings);
   return (
     <div className="bg-white border border-gray-200 rounded-b-2xl w-full p-6 pt-8 shadow-modal text-gray-900 font-sans relative printable-receipt">
       {/* Header */}
@@ -34,20 +39,24 @@ export const ReceiptSlip: React.FC<{ order: Order; settings: any }> = ({ order, 
         <p className="text-[10px] font-extrabold uppercase tracking-wider text-brand-orange">
           {settings.brandTagline}
         </p>
+        {isTaxInvoice && invoice.supplierName !== settings.storeName && (
+          <p className="text-[10px] text-gray-700 font-semibold mt-0.5">{invoice.supplierName}</p>
+        )}
         <p className="text-[10px] text-gray-500 mt-0.5">{settings.address}</p>
-        {settings.isGstEnabled !== false && settings.showGstinOnReceipt && settings.gstin && (
+        {/* Rule 46(a): a tax invoice always shows the supplier's GSTIN, whatever the receipt setting. */}
+        {settings.isGstEnabled !== false && settings.gstin && (isTaxInvoice || settings.showGstinOnReceipt) && (
           <p className="text-[10px] text-gray-500 font-mono mt-0.5">
             GSTIN: {settings.gstin} {settings.fssai ? `· FSSAI: ${settings.fssai}` : ''}
           </p>
         )}
-        {settings.isGstEnabled === false && settings.fssai && (
+        {(settings.isGstEnabled === false || !settings.gstin) && settings.fssai && (
           <p className="text-[10px] text-gray-500 font-mono mt-0.5">
             FSSAI: {settings.fssai}
           </p>
         )}
         <div className="mt-2 py-1 px-3 rounded-lg bg-slate-100 border border-slate-200 inline-block">
           <span className="text-xs font-bold text-slate-800 uppercase tracking-wide">
-            {settings.isGstEnabled !== false ? 'TAX INVOICE' : 'TOKEN RECEIPT'}
+            {isTaxInvoice ? 'TAX INVOICE' : 'TOKEN RECEIPT'}
           </span>
         </div>
       </div>
@@ -58,12 +67,12 @@ export const ReceiptSlip: React.FC<{ order: Order; settings: any }> = ({ order, 
           <span className="text-gray-500">Order Token</span>
           <span className="font-black text-sm text-blue-700 font-mono">{order.orderNumber}</span>
         </div>
-        <div className="flex justify-between items-center">
-          <span className="text-gray-500">Invoice No (Rule 46)</span>
-          <span className="font-bold text-[11px] text-gray-800 font-mono">
-            {order.invoiceNumber || 'Unavailable'}
-          </span>
-        </div>
+        {isTaxInvoice && (
+          <div className="flex justify-between items-center">
+            <span className="text-gray-500">Invoice No (Rule 46)</span>
+            <span className="font-bold text-[11px] text-gray-800 font-mono">{order.invoiceNumber}</span>
+          </div>
+        )}
         {order.creditNoteNumber && (
           <div className="flex justify-between items-center text-red-600 bg-red-50 px-2 py-0.5 rounded">
             <span className="font-bold">Credit Note (Sec 34)</span>
@@ -71,9 +80,24 @@ export const ReceiptSlip: React.FC<{ order: Order; settings: any }> = ({ order, 
           </div>
         )}
         <div className="flex justify-between">
-          <span className="text-gray-500">Service Mode / SAC</span>
-          <span className="font-semibold text-gray-800">Counter Pickup · SAC 996331</span>
+          <span className="text-gray-500">Service Mode{isTaxInvoice ? ' / SAC' : ''}</span>
+          <span className="font-semibold text-gray-800">
+            {invoice.serviceMode}{order.tableNumber ? ` · Table ${order.tableNumber}` : ''}
+            {isTaxInvoice ? ` · SAC ${invoice.sacCodes}` : ''}
+          </span>
         </div>
+        {isTaxInvoice && (
+          <>
+            <div className="flex justify-between">
+              <span className="text-gray-500">Place of Supply</span>
+              <span className="font-semibold text-gray-800">{invoice.placeOfSupply}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-gray-500">Reverse Charge</span>
+              <span className="text-gray-700">No</span>
+            </div>
+          </>
+        )}
         <div className="flex justify-between">
           <span className="text-gray-500">Date & Time</span>
           <span className="text-gray-700 font-mono text-[11px]">
@@ -85,6 +109,16 @@ export const ReceiptSlip: React.FC<{ order: Order; settings: any }> = ({ order, 
           <span className="text-gray-700">{order.cashierName}</span>
         </div>
       </div>
+
+      {/* Rule 46(e): a registered buyer's name, address and GSTIN */}
+      {isTaxInvoice && order.customerGstin && (
+        <div className="py-2.5 border-b border-gray-100 text-xs space-y-0.5">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Billed To</div>
+          <div className="font-semibold text-gray-900">{order.customerName}</div>
+          {order.customerAddress && <div className="text-[11px] text-gray-600">{order.customerAddress}</div>}
+          <div className="font-mono text-[11px] text-gray-800">GSTIN: {order.customerGstin}</div>
+        </div>
+      )}
 
       {/* Items List */}
       <div className="py-3 border-b border-gray-100 space-y-2 max-h-48 overflow-y-auto pr-1">
@@ -120,12 +154,18 @@ export const ReceiptSlip: React.FC<{ order: Order; settings: any }> = ({ order, 
         )}
         {order.tax > 0 ? (
           <>
+            {isTaxInvoice && (
+              <div className="flex justify-between">
+                <span>Taxable Value</span>
+                <span className="font-semibold">{formatINR(invoice.taxableValue)}</span>
+              </div>
+            )}
             <div className="flex justify-between text-[11px] text-gray-500">
-              <span>CGST</span>
+              <span>CGST{invoice.gstRate ? ` @ ${halfRate(invoice.gstRate)}` : ''}</span>
               <span>{formatINR(order.cgst)}</span>
             </div>
             <div className="flex justify-between text-[11px] text-gray-500">
-              <span>SGST</span>
+              <span>SGST{invoice.gstRate ? ` @ ${halfRate(invoice.gstRate)}` : ''}</span>
               <span>{formatINR(order.sgst)}</span>
             </div>
           </>
@@ -167,6 +207,13 @@ export const ReceiptSlip: React.FC<{ order: Order; settings: any }> = ({ order, 
       {settings.showWifiOnReceipt && settings.wifiPassword && (
         <div className="mt-3 p-1.5 rounded-lg bg-gray-50 border border-gray-200 text-center text-[10px] text-gray-600">
           Guest WiFi: <span className="font-bold font-mono">{settings.wifiPassword}</span>
+        </div>
+      )}
+
+      {isTaxInvoice && (
+        <div className="mt-3 text-right text-[10px] text-gray-600">
+          <div>For {invoice.supplierName}</div>
+          <div className="mt-4 text-gray-500">Authorised Signatory</div>
         </div>
       )}
 
