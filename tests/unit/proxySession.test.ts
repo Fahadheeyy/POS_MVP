@@ -7,21 +7,25 @@ import { NextRequest } from 'next/server';
 type Claims = { sub: string } | null;
 const fake = {
   claims: null as Claims,
+  initThrows: false,
   throws: false,
   refreshedCookies: [] as { name: string; value: string; options?: Record<string, unknown> }[],
 };
 
 mock.module('@supabase/ssr', {
   namedExports: {
-    createServerClient: (_url: string, _key: string, options: { cookies: { setAll(c: unknown[]): void } }) => ({
-      auth: {
-        async getClaims() {
-          if (fake.refreshedCookies.length) options.cookies.setAll(fake.refreshedCookies);
-          if (fake.throws) throw new Error('JWKS unreachable');
-          return { data: fake.claims ? { claims: fake.claims } : null, error: null };
+    createServerClient: (_url: string, _key: string, options: { cookies: { setAll(c: unknown[]): void } }) => {
+      if (fake.initThrows) throw new Error("Your project's URL and Key are required");
+      return {
+        auth: {
+          async getClaims() {
+            if (fake.refreshedCookies.length) options.cookies.setAll(fake.refreshedCookies);
+            if (fake.throws) throw new Error('JWKS unreachable');
+            return { data: fake.claims ? { claims: fake.claims } : null, error: null };
+          },
         },
-      },
-    }),
+      };
+    },
   },
 });
 
@@ -39,6 +43,7 @@ describe('CT-MW request proxy', () => {
   });
   beforeEach(() => {
     fake.claims = null;
+    fake.initThrows = false;
     fake.throws = false;
     fake.refreshedCookies = [];
     env.NODE_ENV = originalNodeEnv;
@@ -85,5 +90,12 @@ describe('CT-MW request proxy', () => {
     fake.throws = true;
     assert.ok(isRedirectToLogin(await updateSession(request('/pos'))));
     assert.equal((await updateSession(request('/login'))).status, 200);
+  });
+
+  test('CT-MW-06 createServerClient throwing (missing env) does not return 500', async () => {
+    fake.initThrows = true;
+    assert.ok(isRedirectToLogin(await updateSession(request('/pos'))));
+    assert.equal((await updateSession(request('/login'))).status, 200);
+    assert.equal((await updateSession(request('/'))).status, 200);
   });
 });
