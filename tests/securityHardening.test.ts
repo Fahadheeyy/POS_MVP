@@ -250,6 +250,7 @@ function runSec08Tests() {
   assert.equal(prodCsp.includes("'unsafe-eval'"), false, 'Production CSP must not include unsafe-eval');
   assert.match(prodCsp, /frame-ancestors 'none'/);
   assert.match(prodCsp, /object-src 'none'/);
+  assert.match(prodCsp, /form-action 'self' https:\/\/rzp\.io https:\/\/\*\.razorpay\.com/);
   assert.match(prodCsp, /img-src [^;]*blob:[^;]*data:[^;]*https:\/\/customproj\.supabase\.co/);
   assert.match(prodCsp, /img-src [^;]*https:\/\/\*\.supabase\.co/);
   assert.match(prodCsp, /connect-src [^;]*https:\/\/customproj\.supabase\.co/);

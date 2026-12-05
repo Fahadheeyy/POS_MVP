@@ -3,6 +3,9 @@
   "version": "2.0.0",
   "description": "TIKKIT — Production Multi-Tenant QSR POS SaaS for India",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build --webpack",
