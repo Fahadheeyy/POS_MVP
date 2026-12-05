@@ -31,7 +31,7 @@ This plan has three parts, in the order you should work through them:
 | Types | `npx tsc --noEmit --incremental false` | Clean |
 | Build | `npm run build` | Succeeded, 21 routes |
 
-After Part A was built (same day): `npm test` runs 240 tests in 24 files in about 25 seconds. 219 pass, 0 fail, and 21 are reported as `todo` (known or new problems, listed in A.6). After finding 1 was fixed: 247 tests, 229 pass, 0 fail, 18 todo. After security batch 2 (findings 18, 19, 21 PIN part, 27 and SEC-18, migration `00030`): 250 tests, 236 pass, 0 fail, 14 todo. After the register fixes (findings 16, 17, migration `00031`): 251 tests, 239 pass, 0 fail, 12 todo. After the GST numbering fixes (findings 5, 20, 26, 29, 30, migration `00032`): 254 tests, 243 pass, 0 fail, 11 todo. After the receipt fixes (finding 31, migration `00033`): 266 tests, 255 pass, 0 fail, 11 todo. After plan limits and subscription status (finding 32, migration `00034`): 281 tests, 271 pass, 0 fail, 10 todo. After Razorpay subscriptions (migration `00035`): 293 tests, 283 pass, 0 fail, 10 todo. Lint, type check and build are still clean.
+After Part A was built (same day): `npm test` runs 240 tests in 24 files in about 25 seconds. 219 pass, 0 fail, and 21 are reported as `todo` (known or new problems, listed in A.6). After finding 1 was fixed: 247 tests, 229 pass, 0 fail, 18 todo. After security batch 2 (findings 18, 19, 21 PIN part, 27 and SEC-18, migration `00030`): 250 tests, 236 pass, 0 fail, 14 todo. After the register fixes (findings 16, 17, migration `00031`): 251 tests, 239 pass, 0 fail, 12 todo. After the GST numbering fixes (findings 5, 20, 26, 29, 30, migration `00032`): 254 tests, 243 pass, 0 fail, 11 todo. After the receipt fixes (finding 31, migration `00033`): 266 tests, 255 pass, 0 fail, 11 todo. After plan limits and subscription status (finding 32, migration `00034`): 281 tests, 271 pass, 0 fail, 10 todo. After Razorpay subscriptions (migration `00035`): 293 tests, 283 pass, 0 fail, 10 todo. After the deployment commits: 296 tests, 286 pass, 10 todo. After the known-bug fixes (findings 3, 4, 21–24, SEC-06 and malformed GSTIN/FSSAI on onboarding; migration `00036`): **297 tests, 297 pass, 0 fail, 0 todo**. Lint, type check and build are still clean.
 
 ### 0.2 What preparing this plan already turned up
 
@@ -40,7 +40,7 @@ After Part A was built (same day): `npm test` runs 240 tests in 24 files in abou
 1. ~~**The browser and the database can disagree on the total.**~~ **Fixed.** With paise prices plus a discount, the browser and `pos_checkout` disagreed in 3 of 500 random carts with rupee rounding on and 19 of 500 with it off, and the sale was refused with "Menu prices or taxes changed. Review the cart and try again." every time it was retried. There were two causes. (a) The browser added prices as floating-point numbers, so ₹12.49 + 2 × ₹33.33 came to 79.14999… and a 10% discount rounded to ₹7.91 instead of ₹7.92 (`CT-PAR-03b`). (b) The database split the discount across lines by dividing before multiplying, so a share of exactly half a paisa (₹2.50 / ₹3.00 × ₹0.99 = ₹0.825) came out as 0.82499… and rounded down (`CT-PAR-03c`). **Fix:** `lib/tax/checkoutTotals.ts` now works in whole paise and mirrors `pos_checkout` step by step, and migration `00029_exact_checkout_discount.sql` multiplies before dividing (one line changed from `00017`). Whole-rupee menus get exactly the same totals as before; only some paise-priced carts with a discount change, by a paisa or a rupee after rounding. Checked by `CT-PAR-01d`, `01e`, `03b`, `03c`, `CT-TOT-01`–`06`, and a one-off run of 9,000 more random carts. **The migration must be applied to Supabase** for (b); until it is, the rare half-paisa carts are still refused. `gstEngine.ts` (`calculateGst`) still uses floating point but no screen uses it any more.
 2. **This machine's `.env` and `.env.local` point at the hosted Supabase project**, the same one `supabase/config.jsonc` pairs with `https://tikkit-pos.vercel.app`. Running `npm run dev` and working through Part C would create real orders and use up real invoice numbers there. Set up a separate database first (section 1).
 
-**Found by the Part A tests (each is a `todo` test that fails today)**
+**Found by the Part A tests (each was a `todo` test; all are now fixed except 25, which is pinned)**
 
 | # | Area | Finding | Where | Test |
 |---|---|---|---|---|
@@ -49,10 +49,10 @@ After Part A was built (same day): `npm test` runs 240 tests in 24 files in abou
 | 18 | Security | **Fixed (00030).** Every signed-in staff account can `TRUNCATE` every table, including other tenants' data; row-level security does not apply to it. Needs direct SQL access, not reachable through the app's API. Fix: `REVOKE TRUNCATE ON ALL TABLES IN SCHEMA public FROM anon, authenticated`. | `00012:26-28`, `00027`, `00028` revoke only insert/update/delete | `CT-RLS-04b` |
 | 19 | Security | **Fixed (00030).** The anonymous role can run five helper functions (`get_current_profile_id`, `get_user_outlet_ids`, `get_user_tenant_ids`, `has_permission`, `is_platform_admin`). They return nothing useful without a sign-in, so low risk. | `00005:7-40`, `00010`, `00011` | `CT-PICK-06`, `CT-RLS-08b` |
 | 20 | Admin | **Fixed (00032).** Each demo payment gets its own reference (`CT-ADM-06`). Was: "Seed demo orders" fails the second time on the same outlet: card and UPI payments reuse the references `DEMO1`–`DEMO5`. | `00024:467, 513` | `CT-ADM-06` |
-| 21 | Admin | **PIN part fixed (00030); audit reasons still open.** Updating an outlet, archiving an outlet and seeding demo orders take no audit reason, and seeding writes no audit row at all. Outlet updates log the raw payload, including the owner PIN. | `00024:226-380, 385-521` | `CT-ADM-03c` to `03e` |
-| 22 | Admin | A bad GSTIN in an admin outlet update shows a raw database error ("violates check constraint", "value too long"). | `00024` | `CT-ADM-05` |
-| 23 | Menu | A price of exactly ₹10,00,00,000 passes the check but overflows the column (max ₹9,99,99,999.99) with "numeric field overflow". | `00015:23` vs `00003:30, 63` | `CT-CAT-03b` |
-| 24 | Tax | A long invoice prefix cuts digits off the sequence number, so different invoices can get the same number. Only the demo store uses this formatter today, with short prefixes. | `lib/tax/gstEngine.ts:279-295` | `CT-TAX-12b` |
+| 21 | Admin | **Fixed (PIN: 00030; reasons: 00036).** Each of the three now writes one audit row with the acting admin and a reason (`reason` in the update payload, or an optional `p_reason` argument; a default when none is given), seeding as `outlet.demo_orders_seeded`; the tenant page's "Recent activity" shows them. Was: Updating an outlet, archiving an outlet and seeding demo orders take no audit reason, and seeding writes no audit row at all. Outlet updates log the raw payload, including the owner PIN. | `00024:226-380, 385-521` | `CT-ADM-03c` to `03e` |
+| 22 | Admin | **Fixed (00036).** `update_platform_outlet` checks the GSTIN layout and the 14-digit FSSAI number before writing anything and refuses with "Enter a valid 15-character GSTIN, or leave it blank" (22023). Was: A bad GSTIN in an admin outlet update shows a raw database error ("violates check constraint", "value too long"). | `00024` | `CT-ADM-05` |
+| 23 | Menu | **Fixed (00036).** `pos_catalog` accepts at most ₹9,99,99,999.99 in whole paise; anything else gets "Enter a valid price". Was: A price of exactly ₹10,00,00,000 passes the check but overflows the column (max ₹9,99,99,999.99) with "numeric field overflow". | `00015:23` vs `00003:30, 63` | `CT-CAT-03b` |
+| 24 | Tax | **Fixed.** The formatter now shortens the year, then cuts the prefix (keeping its `/` or `-`), never the sequence (`TIKKIT/26/10000`, `ABCDEFG/26/10000`). Was: A long invoice prefix cuts digits off the sequence number, so different invoices can get the same number. Only the demo store uses this formatter today, with short prefixes. | `lib/tax/gstEngine.ts:279-295` | `CT-TAX-12b` |
 | 25 | Admin | A super admin with no staff profile cannot check out: the sale fails with a raw foreign-key error (23503). Nothing is written. | `00017` + `00024` session fallback | `CT-CHK-18` (pinned) |
 | 26 | Tax | **Fixed (00032).** No invoice number is drawn when no invoice is issued; the receipt shows the invoice line only on a tax invoice (`CT-CHK-12`). Was: With GST off, a sale still draws an `INV/…` number and the receipt prints it as "Invoice No (Rule 46)", but no invoice row exists. | `00017`, `ReceiptModal.tsx:64` | `CT-CHK-12` (pinned) |
 | 27 | Security | **Fixed (00030).** The owner PIN set in the admin console was stored in plain text in the outlet's settings, and every staff member at the outlet received those settings with the register, so any cashier or kitchen account could read it. It was also copied into each order's snapshot, each invoice snapshot and the audit log. Now only the admin console sees it, and the migration removes the copies already stored. Found while fixing finding 21. | `00012` `pos_outlet_settings`, `00024:145,326,356` | `CT-ADM-03f` to `03h` |
@@ -64,14 +64,14 @@ After Part A was built (same day): `npm test` runs 240 tests in 24 files in abou
 
 **Part C rows now out of date** (found while writing `MANUAL_TESTING_GUIDE.md`, which already uses the current behaviour): `MT-PAY-22` and `MT-SET-06` hit finding 26; `MT-KDS-07`: since finding 17 was fixed, ticking an item on an Incoming ticket moves it to "In preparation"; `MT-KDS-25`: the button is "Return to Ready"; `MT-KDS-24`: "Print ticket (KOT)"; `MT-REF-07`: the reference field is required, so the browser blocks an empty one first; section 1.3: "Add Staff" cannot assign an existing cashier to a second outlet (`lib/operations/provisionStaff.ts:64`), use an `outlet_memberships` row; the kitchen target is 12 minutes in `/settings` but the admin outlet editor fills in and saves 7 (`features/admin/AdminPortalPage.tsx:457`); `MT-PRN-05`: auto-print is already on by default.
 
-**Correction to `SECURITY_AUDIT.md`:** SEC-05 (staff reading other outlets' profiles) does not reproduce. The profiles read rule looks the caller up in `tenant_memberships`, and that table has row-level security on with no read rule, so staff only ever see their own profile. The protection is accidental: adding any read rule to `tenant_memberships` later would open every profile in the tenant. `CT-RLS-03b` now guards it. SEC-06's table-level part is real: kitchen staff can read their own outlet's invoices (`CT-RLS-03c`).
+**Correction to `SECURITY_AUDIT.md`:** SEC-05 (staff reading other outlets' profiles) does not reproduce. The profiles read rule looks the caller up in `tenant_memberships`, and that table has row-level security on with no read rule, so staff only ever see their own profile. The protection is accidental: adding any read rule to `tenant_memberships` later would open every profile in the tenant. `CT-RLS-03b` now guards it. SEC-06's table-level part was real: kitchen staff could read their own outlet's invoices. **Fixed (00036):** reading invoices now needs `pos.access`, `reports.view` or `settings.manage` at the outlet (`CT-RLS-03c`).
 
 **Found by reading code (not yet run)**
 
 | # | Area | Finding | Where | Cases |
 |---|---|---|---|---|
-| 3 | Security | Onboarding an owner with an email that already exists resets that person's password and overwrites their profile. Super-admin only, but the same class of flaw as the fixed SEC-01. | `app/admin/actions.ts:188-197, 298-306` | `MT-ADM-12`, `CT-ACT-09` |
-| 4 | Data | Owner onboarding and add-outlet write 7+ tables one after another with no rollback. A failure midway leaves orphan rows. | `app/admin/actions.ts` | `MT-ADM-13`, `CT-ACT-10` |
+| 3 | Security | **Fixed.** Onboarding with an email that already has a login is refused ("A login already exists for this email…") and changes nothing; nothing is created. Was: Onboarding an owner with an email that already exists resets that person's password and overwrites their profile. Super-admin only, but the same class of flaw as the fixed SEC-01. | `app/admin/actions.ts:188-197, 298-306` | `MT-ADM-12`, `CT-ACT-09` |
+| 4 | Data | **Fixed for owner onboarding** (`CT-ACT-10`, `10b`): every write is checked, and a failure removes the business (its subscription, outlet and the rest cascade), the outlet settings, the owner profile and the new login, then shows a plain message. Onboarding also refuses a malformed GSTIN or FSSAI number instead of silently dropping it (`CT-ACT-11`). **Add-outlet still has no rollback.** Was: Owner onboarding and add-outlet write 7+ tables one after another with no rollback. A failure midway leaves orphan rows. | `app/admin/actions.ts` | `MT-ADM-13`, `CT-ACT-10` |
 | 5 | Tax | **Fixed (00032).** Credit notes and tokens now have their own series (`CT-INV-03`). Was: Invoices and credit notes share one counter per outlet and year, and token numbers come from the same counter. Every refund leaves a gap in the invoice series. | `00013:154-158`, `00017:87-88` | `MT-REF-13`, `CT-INV-03` |
 | 6 | Checkout | An empty cash field counts as ₹0, so a cash checkout fails until "Exact" is tapped. A tendered amount is not reset when the cart changes. | `POSPage.tsx:612`, `store/index.ts:572` | `MT-PAY-03`, `MT-PAY-07` |
 | 7 | Checkout | There is no UPI or card reference field. Digital sales are always saved with no reference. | `POSPage.tsx:182` | `MT-PAY-10` |
@@ -319,9 +319,9 @@ Tests of functions and database functions in isolation. They run with `npm test`
 | CT-ACT-06 | P1 | `switchOutlet` | Non-UUID; not a member | `/access-denied`; cookie not set |
 | CT-ACT-07 | P2 | | Valid | Cookie is HttpOnly, SameSite lax, Secure in production |
 | CT-ACT-08 | P1 | Admin actions | Caller is not a super admin | "Platform super admin access required" for every action |
-| CT-ACT-09 | P1 | `onboardOwnerAndOutletAction` | Email already exists | Should refuse. **Known:** resets the password (finding 3) |
-| CT-ACT-10 | P1 | | Outlet insert fails after the tenant is created | Should leave nothing behind. **Known:** orphans (finding 4) |
-| CT-ACT-11 | P2 | | Bad GSTIN or FSSAI | Should return an error. **Known:** silently dropped |
+| CT-ACT-09 | P1 | `onboardOwnerAndOutletAction` | Email already exists | Should refuse. **Fixed** (finding 3) |
+| CT-ACT-10 | P1 | | Outlet insert fails after the tenant is created | Should leave nothing behind. **Fixed** (finding 4) |
+| CT-ACT-11 | P2 | | Bad GSTIN or FSSAI | Should return an error. **Fixed** |
 | CT-CB-01 | P1 | `/auth/callback` | No code, or exchange fails | 303 to `/login?error=recovery` |
 | CT-CB-02 | P1 | | Invite accepted | 303 to `/auth/reset` |
 | CT-CB-03 | P1 | | Invite rejected | 303 to `/join?expired=1` |
@@ -495,7 +495,7 @@ Every case in A.3 to A.5 is now an automated test. The original five suites stil
 
 | File | Plan IDs | Tests | Pass | Todo |
 |---|---|---|---|---|
-| `tests/unit/gstEngine.test.ts` | CT-TAX | 14 | 13 | 1 new |
+| `tests/unit/gstEngine.test.ts` | CT-TAX | 14 | 14 | — |
 | `tests/unit/checkoutTotals.test.ts` | CT-TOT | 6 | 6 | — |
 | `tests/unit/collections.test.ts` | CT-COL, CT-GSTR | 13 | 13 | — |
 | `tests/unit/taxInvoice.test.ts` | CT-RCPT | 3 | 3 | — |
@@ -506,8 +506,9 @@ Every case in A.3 to A.5 is now an automated test. The original five suites stil
 | `tests/unit/csvExport.test.ts` | CT-CSV | 4 | 4 | — |
 | `tests/unit/orderService.test.ts` | CT-PEND | 11 | 11 | — |
 | `tests/unit/store.test.ts` | CT-STORE | 22 | 22 | — |
-| `tests/unit/proxySession.test.ts` | CT-MW | 6 | 6 | — |
-| `tests/unit/serverActions.test.ts` | CT-ACC, CT-ACT, CT-CB | 21 | 18 | 3 known |
+| `tests/unit/proxySession.test.ts` | CT-MW | 7 | 7 | — |
+| `tests/unit/healthRoute.test.ts` | health route | 2 | 2 | — |
+| `tests/unit/serverActions.test.ts` | CT-ACC, CT-ACT, CT-CB | 22 | 22 | — |
 | `tests/db/checkoutParity.test.ts` | CT-PAR | 11 | 11 | — |
 | `tests/db/posCheckout.test.ts` | CT-CHK | 20 | 20 | — |
 | `tests/db/posRefund.test.ts` | CT-REF | 11 | 11 | — |
@@ -517,13 +518,13 @@ Every case in A.3 to A.5 is now an automated test. The original five suites stil
 | `tests/db/planLimits.test.ts` | CT-PLAN | 10 | 10 | — |
 | `tests/db/razorpayBilling.test.ts` | CT-RZP | 7 | 7 | — |
 | `tests/db/workspaceAndSession.test.ts` | CT-WSP, CT-SES | 20 | 20 | — |
-| `tests/db/preferencesAndCatalog.test.ts` | CT-PREF, CT-CAT | 18 | 17 | 1 new |
+| `tests/db/preferencesAndCatalog.test.ts` | CT-PREF, CT-CAT | 18 | 18 | — |
 | `tests/db/pickupAndStaff.test.ts` | CT-PICK, CT-STF | 16 | 16 | — |
-| `tests/db/platformAdmin.test.ts` | CT-ADM | 15 | 11 | 4 new |
-| `tests/db/rowLevelSecurity.test.ts` | CT-RLS | 15 | 14 | 1 known |
-| **Total** | | **288** | **278** | **10** |
+| `tests/db/platformAdmin.test.ts` | CT-ADM | 15 | 15 | — |
+| `tests/db/rowLevelSecurity.test.ts` | CT-RLS | 15 | 15 | — |
+| **Total** | | **292** | **292** | **0** |
 
-`npm test` adds the 5 original suites as one passing test each: 293 tests, 283 pass, 10 todo.
+`npm test` adds the 5 original suites as one passing test each: 297 tests, 297 pass, 0 todo.
 
 Findings 3, 4 and the silently dropped GSTIN are now confirmed by `CT-ACT-09`, `10` and `11`; the staff rollback gap by `CT-STAFF-03` (fixed with finding 32). The new findings are 16 to 26 in section 0.2.
 
@@ -963,7 +964,7 @@ Signed in as manager on `/manager` → "Menu & Pricing".
 |---|---|---|---|---|
 | MT-MENU-01 | P1 | "Add Product": name, price 199, category, station, "Create Product". | Listed; on the POS within 12 seconds. | |
 | MT-MENU-02 | P1 | Leave the name blank, or only spaces. | "Enter an item name, an available category and a valid price." | |
-| MT-MENU-03 | P2 | Price 0; price −1; price 100000001. | 0 saves; the other two are refused. | |
+| MT-MENU-03 | P2 | Price 0; price −1; price 100000001; price 100000000. | 0 saves; the other three are refused with "Enter a valid price". | |
 | MT-MENU-04 | P2 | Price 39.95. | Saved to the paisa. | |
 | MT-MENU-05 | P1 | Edit a product's price. | New price on the POS after the next refresh; old orders unchanged. | |
 | MT-MENU-06 | P1 | Upload a 1 MB JPEG, a PNG and a WebP. | Each shows on the POS card. | |
@@ -1133,13 +1134,13 @@ Signed in as admin on `/admin`. Use the test database only.
 | MT-ADM-04 | P1 | Sign in as that owner. | Lands on `/owner` for the new outlet; menu has a default category; settings carry the details entered. | |
 | MT-ADM-05 | P1 | Step 1 with a 5-character password, or an empty name. | "Next" stays disabled. | |
 | MT-ADM-06 | P2 | Skip ahead by clicking a later step tab with step 1 empty, then submit. | A clear, named error. **Known:** the message is generic and names no field. | |
-| MT-ADM-07 | P1 | GSTIN `BADGSTIN`. | Should be refused. **Known:** the outlet is created with no GSTIN and no warning. | |
-| MT-ADM-08 | P1 | GSTIN valid but for a different state than the one chosen. | Should be refused. **Known:** accepted. | |
-| MT-ADM-09 | P2 | FSSAI of 10 digits. | Should be refused. **Known:** saved as blank. | |
+| MT-ADM-07 | P1 | GSTIN `BADGSTIN`. | Should be refused. **Fixed:** "Enter a valid 15-character GSTIN, or leave it blank." | |
+| MT-ADM-08 | P1 | GSTIN valid but for a different state than the one chosen. | Should be refused. **Fixed:** "The GSTIN must start with the outlet's state code." (onboarding, add outlet and outlet edit) | |
+| MT-ADM-09 | P2 | FSSAI of 10 digits. | Should be refused. **Fixed:** "Enter the 14-digit FSSAI licence number, or leave it blank." | |
 | MT-ADM-10 | P2 | Look at the prefilled GSTIN and FSSAI on a second new outlet. | **Known:** the same defaults every time. | |
 | MT-ADM-11 | P2 | Plan cards against the database plans. | **Known:** names and prices differ ("Pro Plan ₹3,999" against "Growth" 3,499). | |
-| MT-ADM-12 | P1 | "Add Owner" using the email of an existing cashier, with a new password. Then try the cashier's old password. | Onboarding should be refused. **Known:** the cashier's password is replaced and their name overwritten. | |
-| MT-ADM-13 | P1 | Force a mid-way failure (for example reuse an outlet slug or code that must be unique) and check the database. | No half-created tenant should remain. **Known:** earlier rows stay. | |
+| MT-ADM-12 | P1 | "Add Owner" using the email of an existing cashier, with a new password. Then try the cashier's old password. | Onboarding should be refused. **Fixed:** refused, nothing changed. | |
+| MT-ADM-13 | P1 | Force a mid-way failure (for example reuse an outlet slug or code that must be unique) and check the database. | No half-created tenant should remain. **Fixed for onboarding;** add-outlet still has no rollback. | |
 | MT-ADM-14 | P1 | "Add Outlet" under an existing owner. | Toast "Added branch <name> under <owner>". The owner can switch to it. | |
 | MT-ADM-15 | P1 | In "Add Outlet" choose a different plan. | **Known:** the whole tenant's plan changes. | |
 | MT-ADM-16 | P2 | Edit icon → change the address → "Save Outlet Configuration". | Saved; shows on receipts. | |

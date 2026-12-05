@@ -236,13 +236,18 @@ describe('CT-RLS row-level security', () => {
     } finally { await t.close(); }
   });
 
-  // invoices SELECT policy (00005:259-264) checks outlet membership only; no reports/tax permission.
-  test('CT-RLS-03c kitchen staff cannot read invoices (customer and tax details) at their own outlet', { todo: 'Known open: SEC-06' }, async () => {
+  // Fixed in 00036 (SEC-06): reading invoices needs pos.access, reports.view or settings.manage.
+  test('CT-RLS-03c kitchen staff cannot read invoices (customer and tax details) at their own outlet', async () => {
     const t = await base.fresh();
     try {
       const outlet1 = await salesRowIds(t, [ids.outlet]);
+      assert.ok(outlet1.invoices.length > 0);
       await t.as('kitchen');
       assert.equal(await visible(t, 'invoices', outlet1.invoices), 0);
+      for (const user of ['cashier', 'manager', 'owner'] as UserKey[]) {
+        await t.as(user);
+        assert.equal(await visible(t, 'invoices', outlet1.invoices), outlet1.invoices.length, `${user} still reads invoices`);
+      }
     } finally { await t.close(); }
   });
 

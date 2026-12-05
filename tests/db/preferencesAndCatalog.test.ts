@@ -235,23 +235,15 @@ describe('CT-CAT pos_catalog', () => {
     } finally { await t.close(); }
   });
 
-  // pos_catalog accepts prices up to 100,000,000 but products.price and modifier_options.price_delta are
-  // NUMERIC(10,2) (max 99,999,999.99), so the top of the accepted range fails with a raw 22003 overflow.
-  test('CT-CAT-03b price of exactly 100,000,000 is saved or refused with "Enter a valid price"', {
-    todo: 'NEW: 00015_pos_catalog.sql:23 allows 100000000 but NUMERIC(10,2) columns (00003:30,63) overflow',
-  }, async () => {
+  // Fixed in 00036: prices are NUMERIC(10,2), so pos_catalog accepts at most 99,999,999.99 in whole paise.
+  test('CT-CAT-03b a price of 100,000,000 or with fractions of a paisa is refused with "Enter a valid price"', async () => {
     const t = await base.fresh();
     try {
-      for (const [action, item] of [
-        ['product', { name: 'Top of range', price: 100_000_000, categoryId }],
-        ['modifier', { groupId, name: 'Top of range', price: 100_000_000 }],
-      ] as const) {
-        try {
-          await catalog(t, 'manager', action, item);
-        } catch (error: any) {
-          assert.match(error.message, /Enter a valid price/, `${action}: ${error.code} ${error.message}`);
-        }
+      for (const price of [100_000_000, 10.005]) {
+        await rejects(catalog(t, 'manager', 'product', { name: 'Top of range', price, categoryId }), /^Enter a valid price$/);
+        await rejects(catalog(t, 'manager', 'modifier', { groupId, name: 'Top of range', price }), /^Enter a valid price$/);
       }
+      await catalog(t, 'manager', 'modifier', { groupId, name: 'Most expensive add-on', price: 99_999_999.99 });
     } finally { await t.close(); }
   });
 

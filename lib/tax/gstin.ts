@@ -24,3 +24,11 @@ export function gstinCheckCharacter(first14: string): string {
 export function isValidGstin(value: string): boolean {
   return GSTIN_PATTERN.test(value) && gstinCheckCharacter(value.slice(0, 14)) === value[14];
 }
+
+/**
+ * True when the value has the GSTIN layout (the same check as the chk_gstin_format table
+ * constraint). Outlet registrations use this; customer GSTINs also need isValidGstin.
+ */
+export function hasGstinFormat(value: string): boolean {
+  return GSTIN_PATTERN.test(value);
+}

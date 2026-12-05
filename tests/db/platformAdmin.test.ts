@@ -122,18 +122,20 @@ describe('CT-ADM platform admin functions', () => {
     } finally { await t.close(); }
   });
 
-  // update_platform_outlet(uuid, jsonb) takes no reason (00024_platform_admin_workspace.sql:226) and
-  // its audit row carries only auth_user_id in metadata (00024:355-356).
-  test('CT-ADM-03c update_platform_outlet writes one audit row with actor and reason', { todo: 'NEW: update_platform_outlet takes no audit reason; metadata has no reason' }, async () => {
+  // Fixed in 00036: the reason comes from the payload (or a default) and is not copied into new_values.
+  test('CT-ADM-03c update_platform_outlet writes one audit row with actor and reason', async () => {
     const t = await base.fresh();
     try {
       const rows = await auditRowsOf(t, () => t.one('public.update_platform_outlet($1,$2)', [ids.outletB, { name: 'Tenant B Bandra', reason: 'Rename' }]));
       assertOneAuditRowWithActorAndReason(rows, 'outlet.configured', 'Rename');
+      assert.equal(rows[0].new_values.reason, undefined);
+      const defaulted = await auditRowsOf(t, () => t.one('public.update_platform_outlet($1,$2)', [ids.outletB, { city: 'Mumbai' }]));
+      assertOneAuditRowWithActorAndReason(defaulted, 'outlet.configured', 'Platform admin updated outlet settings');
     } finally { await t.close(); }
   });
 
-  // delete_platform_outlet(uuid) takes no reason (00024:361) and logs only auth_user_id (00024:379-380).
-  test('CT-ADM-03d delete_platform_outlet writes one audit row with actor and reason', { todo: 'NEW: delete_platform_outlet takes no audit reason; metadata has no reason' }, async () => {
+  // Fixed in 00036: an optional reason, with a default.
+  test('CT-ADM-03d delete_platform_outlet writes one audit row with actor and reason', async () => {
     const t = await base.fresh();
     try {
       const rows = await auditRowsOf(t, () => t.one('public.delete_platform_outlet($1)', [ids.outlet2]));
@@ -141,16 +143,20 @@ describe('CT-ADM platform admin functions', () => {
       assert.equal(rows[0].action, 'outlet.archived');
       assert.equal(rows[0].metadata?.auth_user_id, ids.user.admin, 'actor');
       assert.ok(rows[0].metadata?.reason, 'reason');
+      await t.as(null);
+      await t.rows(`UPDATE public.outlets SET status = 'active' WHERE id = $1`, [ids.outlet2]);
+      const given = await auditRowsOf(t, () => t.one('public.delete_platform_outlet($1,$2)', [ids.outlet2, 'Lease ended']));
+      assertOneAuditRowWithActorAndReason(given, 'outlet.archived', 'Lease ended');
     } finally { await t.close(); }
   });
 
-  // seed_platform_demo_orders (00024:385-521) inserts orders, payments and invoices but never
-  // writes to audit_logs.
-  test('CT-ADM-03e seed_platform_demo_orders writes one audit row with actor and reason', { todo: 'NEW: seed_platform_demo_orders writes no audit row and takes no reason' }, async () => {
+  // Fixed in 00036: seeding demo orders writes one audit row.
+  test('CT-ADM-03e seed_platform_demo_orders writes one audit row with actor and reason', async () => {
     const t = await base.fresh();
     try {
       const rows = await auditRowsOf(t, () => t.one('public.seed_platform_demo_orders($1)', [ids.outletB]));
       assert.equal(rows.length, 1, 'expected one audit row for the seeded orders');
+      assert.equal(rows[0].action, 'outlet.demo_orders_seeded');
       assert.equal(rows[0].metadata?.auth_user_id, ids.user.admin, 'actor');
       assert.ok(rows[0].metadata?.reason, 'reason');
     } finally { await t.close(); }
@@ -258,13 +264,12 @@ describe('CT-ADM platform admin functions', () => {
     } finally { await t.close(); }
   });
 
-  // The only GSTIN check is the table constraint chk_gstin_format (00002_business_and_identity.sql:110);
-  // update_platform_outlet (00024:302-319) inserts upper(btrim(gstin)) without validating it first.
-  test('CT-ADM-05 update_platform_outlet with a bad GSTIN: a clear error, not a raw constraint message', { todo: 'NEW: raw check-constraint / varchar(15) error reaches the caller' }, async () => {
+  // Fixed in 00036: update_platform_outlet checks the GSTIN and FSSAI number before writing anything.
+  test('CT-ADM-05 update_platform_outlet with a bad GSTIN: a clear error, not a raw constraint message', async () => {
     const t = await base.fresh();
     try {
       await t.as('admin');
-      for (const gstin of ['BADGSTIN', '29AABCS1429B1Z8X']) {
+      for (const gstin of ['BADGSTIN', '29AABCS1429B1Z8X', '29AABCS1429B1Z']) {
         await assert.rejects(t.one('public.update_platform_outlet($1,$2)', [ids.outlet, { gstin }]), (error: any) => {
           assert.equal(error.code, '22023', `${gstin}: ${error.code} ${error.message}`);
           assert.match(error.message, /GSTIN/i);
@@ -275,23 +280,25 @@ describe('CT-ADM platform admin functions', () => {
     } finally { await t.close(); }
   });
 
-  test('CT-ADM-05b (pins current behaviour) a bad GSTIN raises the raw table error and saves nothing', async () => {
+  test('CT-ADM-05b a bad GSTIN or FSSAI number saves nothing; a lower-case GSTIN is saved upper-case', async () => {
     const t = await base.fresh();
     try {
       await t.as('admin');
-      await assert.rejects(t.one('public.update_platform_outlet($1,$2)', [ids.outlet, { gstin: 'BADGSTIN', name: 'Renamed' }]), (error: any) => {
-        assert.equal(error.code, '23514');
-        assert.match(error.message, /violates check constraint "chk_gstin_format"/);
-        return true;
-      });
-      await assert.rejects(t.one('public.update_platform_outlet($1,$2)', [ids.outlet, { gstin: '29AABCS1429B1Z8X' }]), (error: any) => {
-        assert.equal(error.code, '22001');
-        assert.match(error.message, /value too long for type character varying\(15\)/);
-        return true;
-      });
+      await assert.rejects(t.one('public.update_platform_outlet($1,$2)', [ids.outlet, { gstin: 'BADGSTIN', name: 'Renamed' }]),
+        (error: any) => error.code === '22023' && /valid 15-character GSTIN/.test(error.message));
+      await assert.rejects(t.one('public.update_platform_outlet($1,$2)', [ids.outlet, { fssai: '123', name: 'Renamed' }]),
+        (error: any) => error.code === '22023' && /14-digit FSSAI/.test(error.message));
+      await assert.rejects(t.one('public.update_platform_outlet($1,$2)', [ids.outlet, { gstin: '27AABCS1429B1Z8', name: 'Renamed' }]),
+        (error: any) => error.code === '22023' && /state code \(29\)/.test(error.message));
       await t.as(null);
-      assert.notEqual(await t.one('(SELECT name FROM public.outlets WHERE id = $1)', [ids.outlet]), 'Renamed', 'rolled back');
+      assert.notEqual(await t.one('(SELECT name FROM public.outlets WHERE id = $1)', [ids.outlet]), 'Renamed', 'nothing saved');
       assert.equal(await t.one('(SELECT gstin FROM public.outlet_gst_registrations WHERE outlet_id = $1)', [ids.outlet]), '29AABCS1429B1Z8');
+      await t.as('admin');
+      await t.one('public.update_platform_outlet($1,$2)', [ids.outlet, { gstin: ' 29aabcs1429b1z2 ', fssai: '12345678901234' }]);
+      await t.as(null);
+      assert.equal(await t.one('(SELECT gstin FROM public.outlet_gst_registrations WHERE outlet_id = $1)', [ids.outlet]), '29AABCS1429B1Z2');
+      assert.equal(await t.one('(SELECT fssai_number FROM public.outlet_business_profiles WHERE outlet_id = $1)', [ids.outlet]), '12345678901234');
+      assert.equal(await t.one('(SELECT state_code FROM public.outlet_gst_registrations WHERE outlet_id = $1)', [ids.outlet]), '29');
     } finally { await t.close(); }
   });
 

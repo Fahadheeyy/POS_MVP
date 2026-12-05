@@ -130,6 +130,10 @@ function adminClient() {
             : { data: { user: { id: crypto.randomUUID() } }, error: null };
         },
         listUsers: async () => ({ data: { users: fake.adminExistingUsers }, error: null }),
+        deleteUser: async (id: string) => {
+          fake.adminAuthCalls.push({ name: 'deleteUser', args: { id } });
+          return { data: {}, error: null };
+        },
         updateUserById: async (id: string, args: any) => {
           fake.adminAuthCalls.push({ name: 'updateUserById', args: { id, ...args } });
           return { data: {}, error: null };
@@ -359,7 +363,7 @@ describe('CT-ACT platform admin actions', () => {
     assert.equal(await redirectOf(admin.createTenant(tenantForm)), '/access-denied');
   });
 
-  test('CT-ACT-09 onboarding with an email that already has a login is refused', { todo: 'Known: finding 3, resets the existing password' }, async () => {
+  test('CT-ACT-09 onboarding with an email that already has a login is refused', async () => {
     asSuperAdmin(true);
     env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test';
     fake.adminCreateUserError = { message: 'A user with this email address has already been registered' };
@@ -367,9 +371,11 @@ describe('CT-ACT platform admin actions', () => {
     const result = await admin.onboardOwnerAndOutletAction(onboardInput as any);
     assert.ok(!fake.adminAuthCalls.some((c) => c.name === 'updateUserById'), 'the existing password must not be changed');
     assert.equal(result.success, false);
+    assert.match(result.error ?? '', /A login already exists for this email/);
+    assert.ok(!fake.adminCalls.some((c) => c.op === 'insert'), 'nothing is created');
   });
 
-  test('CT-ACT-10 a failed outlet insert leaves no tenant behind', { todo: 'Known: finding 4, no rollback' }, async () => {
+  test('CT-ACT-10 a failed outlet insert leaves no tenant behind', async () => {
     asSuperAdmin(true);
     env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test';
     fake.adminFailOn = (table, op) => table === 'outlets' && op === 'insert';
@@ -378,13 +384,41 @@ describe('CT-ACT platform admin actions', () => {
     const tenantInserted = fake.adminCalls.some((c) => c.table === 'tenants' && c.op === 'insert');
     const tenantRemoved = fake.adminCalls.some((c) => c.table === 'tenants' && c.op === 'delete');
     assert.ok(!tenantInserted || tenantRemoved, 'tenant (and subscription) must be rolled back');
+    assert.ok(fake.adminAuthCalls.some((c) => c.name === 'deleteUser'), 'the new owner login is removed');
+    assert.equal(result.error, 'Could not create the outlet. Try again.', 'no raw database message');
   });
 
-  test('CT-ACT-11 a malformed GSTIN or FSSAI is reported, not silently dropped', { todo: 'Known: invalid values are dropped' }, async () => {
+  test('CT-ACT-10b a failure after the outlet exists removes the outlet settings, the business and the login', async () => {
     asSuperAdmin(true);
     env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test';
-    const result = await admin.onboardOwnerAndOutletAction({ ...onboardInput, gstin: '29ABCDE', fssai: '123' } as any);
-    assert.equal(result.success, false);
+    fake.adminFailOn = (table, op) => table === 'staff_pins' && op === 'upsert';
+    const result = await admin.onboardOwnerAndOutletAction(onboardInput as any);
+    assert.deepEqual(result, { success: false, error: 'Could not save the owner PIN.' });
+    const deletes = fake.adminCalls.filter((c) => c.op === 'delete').map((c) => c.table);
+    assert.deepEqual(deletes, ['pos_preferences', 'tenants', 'profiles']);
+    assert.ok(fake.adminAuthCalls.some((c) => c.name === 'deleteUser'));
+    assert.ok(!fake.adminCalls.some((c) => c.table === 'audit_logs'), 'no onboarding audit row for a failed onboarding');
+  });
+
+  test('CT-ACT-11 a malformed GSTIN or FSSAI is reported, not silently dropped', async () => {
+    asSuperAdmin(true);
+    env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test';
+    for (const [field, value, message] of [
+      ['gstin', '29ABCDE', /valid 15-character GSTIN/],
+      ['gstin', '29AABCS1429B1Z8X', /valid 15-character GSTIN/],
+      ['fssai', '123', /14-digit FSSAI/],
+      ['stateCode', '27', /state code/],
+    ] as const) {
+      const result = await admin.onboardOwnerAndOutletAction({ ...onboardInput, gstin: '29AABCS1429B1Z8', [field]: value } as any);
+      assert.equal(result.success, false, `${field} ${value}`);
+      assert.match(result.error ?? '', message);
+    }
+    assert.equal(fake.adminAuthCalls.length, 0, 'refused before any login is created');
+    // A lower-case GSTIN with spaces around it is accepted and saved upper-case.
+    const ok = await admin.onboardOwnerAndOutletAction({ ...onboardInput, gstin: ' 29aabcs1429b1z8 ', fssai: '12345678901234' } as any);
+    assert.equal(ok.success, true);
+    assert.equal(fake.adminCalls.find((c) => c.table === 'outlet_gst_registrations')?.payload.gstin, '29AABCS1429B1Z8');
+    assert.equal(fake.adminCalls.find((c) => c.table === 'outlet_business_profiles')?.payload.fssai_number, '12345678901234');
   });
 });
 

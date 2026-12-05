@@ -273,13 +273,17 @@ test('CT-TAX-12 formatRule46InvoiceNumber length, prefix cleaning and five-digit
 
 test(
   'CT-TAX-12b long prefix must not truncate the sequence (distinct sequences stay distinct)',
-  { todo: 'NEW: prefixes over ~8 chars are cut at 16 chars, dropping sequence digits; 10000 and 10001 collide' },
   () => {
     const a = formatRule46InvoiceNumber('ABCDEFGHIJ/', 10000, '2627');
     const b = formatRule46InvoiceNumber('ABCDEFGHIJ/', 10001, '2627');
     assert.ok(a.length <= 16);
     assert.ok(a.endsWith('10000'), `got ${a}`);
     assert.notEqual(a, b);
+    assert.equal(a, 'ABCDEFG/26/10000', 'the prefix is cut, keeping its separator');
+    // Every sequence up to a million stays distinct for a long prefix.
+    const seen = new Set<string>();
+    for (let seq = 1; seq <= 1_000_000; seq += 7) seen.add(formatRule46InvoiceNumber('VERYLONGPREFIX/', seq, '2627'));
+    assert.equal(seen.size, Math.ceil(1_000_000 / 7));
   }
 );
 

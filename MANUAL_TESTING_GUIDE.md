@@ -152,9 +152,9 @@ Do not hunt for these. Record "not present" once under `MT-POS-23`.
 | 1.11 | With step 1 empty, click a later step tab and try to submit. | A clear error naming the field is expected. **Known:** the message is generic. | MT-ADM-06 |
 | 1.12 | Note the prefilled GSTIN and FSSAI. Compare the plan cards ("Basic Plan", "Pro Plan", "Custom Plan") with `subscription_plans` in Studio. | **Known:** the same defaults every time; plan names and prices differ from the database. | MT-ADM-10, MT-ADM-11 |
 | 1.13 | Fill all five steps for real. Owner "QA Owner B", email `owner-b@tikkit.test`, a test password you choose, PIN of your choice. Outlet "QA Cafe B", state Maharashtra (27), GSTIN `27AABCS1429B1Z8`, a 14-digit FSSAI. Click "Create Owner & Outlet". | Toast "Onboarded QA Cafe B! owner-b@tikkit.test can now sign in at /login." | MT-ADM-03 |
-| 1.14 | Run three more onboardings, each with a new owner email: (a) GSTIN `BADGSTIN`; (b) a valid GSTIN for Karnataka with state Maharashtra; (c) FSSAI of 10 digits. | Each should be refused. **Known:** (a) is created with no GSTIN and no warning; (b) is accepted; (c) is saved blank. You will archive these junk tenants in Session 10. | MT-ADM-07, MT-ADM-08, MT-ADM-09 |
-| 1.15 | Onboard again, reusing tenant B's "URL Identifier / Slug". Then look in Studio at `tenants`, `outlets` and `profiles`. | It should fail and leave nothing behind. **(known issue: finding 4)** earlier rows stay. Write down what remains. | MT-ADM-13 |
-| 1.16 | Onboard once more with tenant B's owner email, **the same password**, and a new outlet name. Look at the owner list. | (known issue: finding 3: the existing account is reused and its password reset; keeping the same password limits the damage.) **Known:** the owner shows as one row and actions reach only the first tenant. | MT-ADM-34 |
+| 1.14 | Run three more onboardings, each with a new owner email: (a) GSTIN `BADGSTIN`; (b) a valid GSTIN for Karnataka with state Maharashtra; (c) FSSAI of 10 digits. | Each is refused before anything is created: (a) "Enter a valid 15-character GSTIN, or leave it blank."; (b) "The GSTIN must start with the outlet's state code."; (c) "Enter the 14-digit FSSAI licence number, or leave it blank." Check in Studio that no new tenant appeared. | MT-ADM-07, MT-ADM-08, MT-ADM-09 |
+| 1.15 | Onboard again, reusing tenant B's "URL Identifier / Slug". Then look in Studio at `tenants`, `outlets` and `profiles`. | If it fails, nothing is left behind: no new row in `tenants`, `outlets` or `profiles`, and no new user under Authentication. (The form adds a random suffix to the slug, so this may simply succeed; then archive the extra tenant in Session 10.) | MT-ADM-13 |
+| 1.16 | Onboard once more with tenant B's owner email, **the same password**, and a new outlet name. Look at the owner list. | Refused: "A login already exists for this email. Use a different owner email, or add an outlet to that owner's business instead." Nothing is created and tenant B's owner can still sign in with their password. **Not supported yet:** one owner running two separate businesses. | MT-ADM-34 |
 
 ### 1D. Branch, edit and launch (tenant A)
 
@@ -296,7 +296,7 @@ The wizard overwrites outlet settings, so run it as owner B, not on Daybreak.
 | 3.1 | Click "Add Product". In "Add Menu Item" enter "QA Tea", price 199, a category, a station ("Cold Station", "Expo Pass", "Grill Station" or "Fry Station"), and click "Create Product". | Listed in the table. Appears on the POS within about 12 seconds. | MT-MENU-01 |
 | 3.2 | Create "QA Bun" ₹45 and "QA Paise" ₹39.95. | QA Paise is saved to the paisa (₹39.95). | MT-MENU-04 |
 | 3.3 | Try a blank name, then a name of only spaces. | "Enter an item name, an available category and a valid price." | MT-MENU-02 |
-| 3.4 | Price 0 (name it "QA Free"), then −1, then 100000001. Then exactly 100000000. | 0 saves. −1 and 100000001 are refused. **(known issue: finding 23)** 100000000 passes the check and fails with "numeric field overflow". | MT-MENU-03 |
+| 3.4 | Price 0 (name it "QA Free"), then −1, then 100000001. Then exactly 100000000. | 0 saves. −1, 100000001 and 100000000 are refused with "Enter a valid price"; 99999999.99 is the highest price that saves. | MT-MENU-03 |
 | 3.5 | Edit QA Tea, QA Bun and QA Paise and upload a 1 MB JPEG, a PNG and a WebP. | Each shows on its POS card. | MT-MENU-06 |
 | 3.6 | Upload a 6 MB image, a GIF, a PDF renamed to `.jpg`, and an SVG. | "Select a JPEG, PNG or WebP image up to 5 MB." or "Could not read this image. Choose another file." The SVG is refused. | MT-MENU-07, MT-MENU-08 |
 | 3.7 | Edit QA Free (no image) and save without adding one. Look at its image in Studio. | No image should be stored. **Known:** a cappuccino placeholder is saved. | MT-MENU-09 |
@@ -699,7 +699,7 @@ curl -s "$URL/auth/v1/token?grant_type=password" -H "apikey: $KEY" \
 | 11.8 | As cashier, open `/auth/reset` directly. | **Known:** it lets any signed-in user set a new password without the current one. Record it for a decision. Do not actually change the seeded password. | MT-AUTH-17 |
 | 11.9 | Sign out, press Back, then open `/pos`. | No menu or orders visible; redirected to `/login`. | MT-AUTH-19 |
 | 11.10 | Sign in on two tabs; sign out on one; act on the other. | The second tab stops working and returns to `/login` on its next request. | MT-AUTH-21 |
-| 11.11 | Admin → "+ Add Owner" with `qa-cashier@tikkit.test` (from 4.2) and a new password. Then try QA Cashier's old password. | Should be refused. **(known issue: finding 3)** the password is replaced and the name overwritten. Use only this throwaway account. | MT-ADM-12 |
+| 11.11 | Admin → "+ Add Owner" with `qa-cashier@tikkit.test` (from 4.2) and a new password. Then try QA Cashier's old password. | Refused: "A login already exists for this email…". QA Cashier's old password still works and their name is unchanged. | MT-ADM-12 |
 
 ### 11B. API and database
 
